@@ -29,7 +29,20 @@ object Brain {
         "होम" to "home", "वापस" to "back", "नीचे" to "neeche", "ऊपर" to "upar",
         "स्क्रॉल" to "scroll", "वॉल्यूम" to "volume", "टाइम" to "time", "बैटरी" to "battery",
         "अगली" to "agli", "चलाओ" to "chalao", "चला" to "chala", "दो" to "do", "करो" to "karo",
-        "ओपन" to "open", "बैक" to "back", "स्क्रीनशॉट" to "screenshot", "नोटिफिकेशन" to "notification"
+        "ओपन" to "open", "बैक" to "back", "स्क्रीनशॉट" to "screenshot", "नोटिफिकेशन" to "notification",
+        "रियल" to "reels", "रियल्स" to "reels", "रेल" to "reels", "रेल्स" to "reels", "रील्स" to "reels",
+        "रीलस" to "reels", "रिल" to "reels", "रिल्स" to "reels", "रीलें" to "reels", "रील" to "reels",
+        "ऐप" to "app", "एप" to "app", "ऐप्प" to "app", "एप्प" to "app", "ऑन" to "on", "ऑफ" to "off", "कर" to "kar",
+        "अच्छा" to "accha", "अब" to "ab", "पर" to "par", "को" to "ko", "का" to "ka", "की" to "ki", "के" to "ke",
+        "में" to "mein", "मेरा" to "mera", "मेरे" to "mere", "मेरी" to "meri", "तुम" to "tum", "आप" to "aap",
+        "प्लीज" to "please", "प्लीज़" to "please", "ज़रा" to "zara", "जरा" to "zara", "ना" to "na", "भी" to "bhi",
+        "हिनाता" to "hinata", "हिनता" to "hinata", "हिनाटा" to "hinata", "हीनाता" to "hinata", "हिना" to "hinata",
+        "यार" to "yaar", "भाई" to "bhai", "जल्दी" to "jaldi", "फिर" to "phir", "और" to "aur", "तो" to "to",
+        "फेसबुक" to "facebook", "टेलीग्राम" to "telegram", "गूगल" to "google", "मैप्स" to "maps", "जीमेल" to "gmail",
+        "कैमरा" to "camera", "सेटिंग" to "settings", "सेटिंग्स" to "settings", "कैलकुलेटर" to "calculator",
+        "गैलरी" to "gallery", "फोटो" to "photos", "स्पॉटिफाई" to "spotify", "नेटफ्लिक्स" to "netflix",
+        "व्हाट्स" to "whats", "वॉट्सएप" to "whatsapp", "वाट्सएप" to "whatsapp", "चालू" to "chalu", "स्टार्ट" to "start",
+        "चलाओ" to "chalao", "चला" to "chala", "चलाना" to "chala", "खोलना" to "khol", "खोलिए" to "kholo"
     )
 
     private val ALIAS = mapOf(
@@ -43,7 +56,8 @@ object Brain {
     private val OPEN_FILLER = setOf(
         "open", "kholo", "khol", "launch", "karo", "kar", "do", "mera", "mere", "meri", "tum", "aap",
         "app", "ko", "ka", "ki", "ke", "please", "jao", "ja", "mein", "me", "par", "pe", "ek", "chalu",
-        "hinata", "zara", "na", "hai", "to", "toh", "aur", "phir"
+        "hinata", "zara", "na", "hai", "to", "toh", "aur", "phir", "accha", "acha", "ab", "on", "start",
+        "chalao", "chala", "bhi", "yaar", "bhai", "jaldi", "mujhe", "mere", "liye", "wala", "wali", "karna", "kardo"
     )
 
     fun normalize(raw: String): String {
@@ -122,10 +136,16 @@ object Brain {
             return "बैटरी ${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} प्रतिशत है।"
         }
 
-        // App kholna
-        if (has(t, "open", "kholo", "khol", "launch")) {
-            val name = t.split(" ").filter { it !in OPEN_FILLER }.joinToString(" ").trim()
-            if (name.isNotEmpty()) return openApp(ctx, name)
+        // App kholna: 'khol/open' pakka, 'on/chalu/chalao' halka (app mile tabhi)
+        val strong = has(t, "open", "kholo", "khol", "launch")
+        val weak = has(t, "on", "chalu", "chalao", "chala", "start")
+        if (strong || weak) {
+            val words = t.split(" ").filter { it.isNotBlank() && it !in OPEN_FILLER }
+            if (words.isNotEmpty()) {
+                val hit = resolveApp(ctx, words)
+                if (hit != null) return launch(ctx, hit)
+                if (strong) return words.joinToString(" ") + " मुझे फ़ोन में नहीं मिला।"
+            }
         }
         return null
     }
@@ -143,23 +163,35 @@ object Brain {
         false
     }
 
-    fun openApp(ctx: Context, nameIn: String): String {
-        val name = ALIAS[nameIn] ?: nameIn
+    private fun resolveApp(ctx: Context, words: List<String>): Pair<String, String>? {
         val pm = ctx.packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(main, 0)
             .map { it.loadLabel(pm).toString().lowercase(Locale.ROOT) to it.activityInfo.packageName }
-        val pick = apps.firstOrNull { it.first == name }
-            ?: apps.firstOrNull { it.first.startsWith(name) }
-            ?: apps.firstOrNull { it.first.contains(name) }
-            ?: return "$name मुझे फ़ोन में नहीं मिला।"
-        val li = pm.getLaunchIntentForPackage(pick.second) ?: return "$name नहीं खुल पाया।"
+        val cands = mutableListOf(words.joinToString(" "))
+        for (i in words.indices) {
+            if (i + 1 < words.size) cands.add(words[i] + " " + words[i + 1])
+            cands.add(words[i])
+        }
+        for (c in cands) {
+            val name = ALIAS[c] ?: c
+            apps.firstOrNull { it.first == name }?.let { return it }
+            if (name.length >= 3) {
+                apps.firstOrNull { it.first.startsWith(name) }?.let { return it }
+                apps.firstOrNull { it.first.contains(name) }?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun launch(ctx: Context, app: Pair<String, String>): String {
+        val li = ctx.packageManager.getLaunchIntentForPackage(app.second) ?: return "${app.first} नहीं खुल पाया।"
         li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             launcher(ctx).startActivity(li)
-            "$name खोल रही हूँ।"
+            "${app.first} खोल रही हूँ।"
         } catch (e: Exception) {
-            "$name नहीं खुल पाया। 'Display over other apps' की इजाज़त दीजिए।"
+            "${app.first} नहीं खुल पाया। 'Display over other apps' की इजाज़त दीजिए।"
         }
     }
 
