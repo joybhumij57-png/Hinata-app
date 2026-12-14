@@ -27,7 +27,9 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.WindowManager
 import android.view.animation.LinearInterpolator
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -191,6 +193,7 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private lateinit var overlay: FrameLayout
     private lateinit var keyField: EditText
+    private lateinit var typeField: EditText
     private lateinit var rowMic: SetupRow
     private lateinit var rowAcc: SetupRow
     private lateinit var rowOverlay: SetupRow
@@ -228,6 +231,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ screen banana
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
         val root = FrameLayout(this).apply {
             background = GradientDrawable().apply {
@@ -273,7 +277,7 @@ class MainActivity : Activity() {
         // orb + chehra
         val orbBox = FrameLayout(this)
         orb = OrbView(this)
-        orbBox.addView(orb, FrameLayout.LayoutParams(dp(290), dp(290), Gravity.CENTER))
+        orbBox.addView(orb, FrameLayout.LayoutParams(dp(250), dp(250), Gravity.CENTER))
         val face = ImageView(this).apply {
             setImageResource(R.drawable.hinata_face)
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -284,8 +288,8 @@ class MainActivity : Activity() {
                 }
             }
         }
-        orbBox.addView(face, FrameLayout.LayoutParams(dp(172), dp(172), Gravity.CENTER))
-        main.addView(orbBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(290)))
+        orbBox.addView(face, FrameLayout.LayoutParams(dp(148), dp(148), Gravity.CENTER))
+        main.addView(orbBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(250)))
 
         stateText = TextView(this).apply {
             textSize = 22f
@@ -313,9 +317,49 @@ class MainActivity : Activity() {
         }
         main.addView(chatScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        // likhne ka box
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = round(0x22FFFFFF, 28, 0x33FFFFFF)
+            setPadding(dp(16), dp(2), dp(6), dp(2))
+        }
+        typeField = EditText(this).apply {
+            hint = "यहाँ लिखकर बात कीजिए…"
+            setHintTextColor(0xFF6F7BA3.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 15f
+            background = null
+            maxLines = 3
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    sendTyped()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        inputRow.addView(typeField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        inputRow.addView(TextView(this).apply {
+            text = "➤"
+            textSize = 18f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF6C4DFF.toInt(), 0xFF29D3FF.toInt())
+            ).apply { shape = GradientDrawable.OVAL }
+            setOnClickListener { sendTyped() }
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        main.addView(inputRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+
         // neeche bada button
         mic = MicButton(this).apply { setOnClickListener { toggle() } }
-        main.addView(mic, LinearLayout.LayoutParams(dp(110), dp(110)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        main.addView(mic, LinearLayout.LayoutParams(dp(92), dp(92)).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
         root.addView(main, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
@@ -471,6 +515,23 @@ class MainActivity : Activity() {
         }
         chatBox.addView(v)
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    // ------------------------------------------------------------------ likhkar baat
+    private fun sendTyped() {
+        val text = typeField.text.toString().trim()
+        if (text.isEmpty()) return
+        typeField.setText("")
+        Bus.line("Aap: $text")
+        val ctx = applicationContext
+        Thread {
+            val reply = try {
+                Brain.respond(ctx, text) { Bus.line("   ($it)") }
+            } catch (e: Exception) {
+                "माफ़ कीजिए बॉस, कुछ गड़बड़ हो गई।"
+            }
+            Bus.line("Hinata: $reply")
+        }.start()
     }
 
     // ------------------------------------------------------------------ chalana aur dikhana

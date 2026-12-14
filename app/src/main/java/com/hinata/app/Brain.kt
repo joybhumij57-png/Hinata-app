@@ -388,6 +388,21 @@ Niyam:
         }
     }
 
+    /** Bola ho ya likha ho, jawab ka ek hi raasta: seedha kaam, warna agent, warna baat-cheet. */
+    fun respond(ctx: Context, text: String, progress: (String) -> Unit): String {
+        val simple = local(ctx, text)
+        val reply = when {
+            simple != null -> simple
+            HinataAccessibility.instance != null -> {
+                Bus.state = "काम कर रही हूँ…"
+                agent(ctx, text, progress)
+            }
+            else -> chat(ctx, text)
+        }
+        return boss(reply)
+    }
+
+
     /** Chhote jawab ke aakhir me 'बॉस' jodta hai. */
     fun boss(reply: String): String =
         if (reply.length < 45 && reply.endsWith("।") && !reply.contains("बॉस")) reply.dropLast(1) + " बॉस।" else reply
