@@ -142,7 +142,15 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             val reply = if (exit) {
                 "ठीक है, फिर मिलते हैं!"
             } else {
-                Brain.boss(Brain.local(this, text) ?: Brain.chat(this, text))
+                val simple = Brain.local(this, text)
+                if (simple != null) {
+                    Brain.boss(simple)
+                } else if (HinataAccessibility.instance != null) {
+                    Bus.state = "काम कर रही हूँ…"
+                    Brain.boss(Brain.agent(this, text) { Bus.line("   ($it)") })
+                } else {
+                    Brain.boss(Brain.chat(this, text))
+                }
             }
             handler.post {
                 exitAfterSpeech = exit

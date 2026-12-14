@@ -3,6 +3,7 @@ package com.hinata.app
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -78,6 +79,62 @@ class HinataAccessibility : AccessibilityService() {
     fun typeText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        val args = Bundle()
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    /** Screen ki list: har dikhne wali cheez ka number, text aur kya wo dabane/likhne layak hai. */
+    fun snapshot(): Pair<String, List<AccessibilityNodeInfo>> {
+        val root = rootInActiveWindow ?: return "" to emptyList()
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        val sb = StringBuilder("APP: ${root.packageName}\n")
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || nodes.size >= 70 || depth > 30) return
+            if (n.isVisibleToUser) {
+                val text = n.text?.toString()?.replace("\n", " ")?.take(60) ?: ""
+                val desc = n.contentDescription?.toString()?.replace("\n", " ")?.take(60) ?: ""
+                if (text.isNotEmpty() || desc.isNotEmpty() || n.isClickable || n.isEditable) {
+                    sb.append("[").append(nodes.size).append("]")
+                    nodes.add(n)
+                    if (n.isEditable) sb.append(" EDIT") else if (n.isClickable) sb.append(" BTN")
+                    if (text.isNotEmpty()) sb.append(" \"").append(text).append("\"")
+                    if (desc.isNotEmpty() && desc != text) sb.append(" (desc: ").append(desc).append(")")
+                    sb.append('\n')
+                }
+            }
+            for (k in 0 until n.childCount) walk(n.getChild(k), depth + 1)
+        }
+        walk(root, 0)
+        return sb.toString() to nodes
+    }
+
+    fun tapAt(x: Float, y: Float): Boolean {
+        val path = Path()
+        path.moveTo(x, y)
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+            .build()
+        return dispatchGesture(g, null, null)
+    }
+
+    /** Is cheez ko dabata hai (khud na dabe to uske dabne layak maalik ko, warna us jagah tap). */
+    fun clickNode(n: AccessibilityNodeInfo): Boolean {
+        var c: AccessibilityNodeInfo? = n
+        while (c != null) {
+            if (c.isClickable && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            c = c.parent
+        }
+        val r = Rect()
+        n.getBoundsInScreen(r)
+        return tapAt(r.centerX().toFloat(), r.centerY().toFloat())
+    }
+
+    /** Cursor wale box me likhta hai, na ho to pehla likhne wala box. */
+    fun typeSmart(text: String, nodes: List<AccessibilityNodeInfo>): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: nodes.firstOrNull { it.isEditable } ?: return false
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle()
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)

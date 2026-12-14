@@ -72,6 +72,8 @@ object Brain {
     fun local(ctx: Context, raw: String): String? {
         var t = normalize(raw)
         val acc = HinataAccessibility.instance
+        // Lambe ya kai-kaam wale vaakya agent ko do (screen dekhkar ek-ek karke karega)
+        if (acc != null && isComplex(t)) return null
 
         // Reels / Shorts: seedha wahi page
         if (has(t, "insta", "instagram") && has(t, "real", "reals", "ril", "rils", "reil")) t += " reels"
@@ -150,6 +152,11 @@ object Brain {
         return null
     }
 
+    private val CONNECTORS = listOf("aur", "phir", "fir", "uske", "baad", "then", "and", "karke", "jakar", "jaakar", "dekho", "dekh", "bhejo", "bhej")
+
+    private fun isComplex(t: String): Boolean =
+        t.split(" ").size > 5 || has(t, *CONNECTORS.toTypedArray())
+
     private fun withAcc(acc: HinataAccessibility?, f: (HinataAccessibility) -> String): String =
         if (acc == null) NEED_ACC else f(acc)
 
@@ -204,6 +211,133 @@ object Brain {
         if (on) "टॉर्च चालू कर दी।" else "टॉर्च बंद कर दी।"
     } catch (e: Exception) {
         "टॉर्च नहीं चल पाई।"
+    }
+
+    // ------------------------------------------------------------------ agent: screen dekhkar kaam
+    private const val AGENT_PROMPT = """Tum Hinata ho, boss ke Android phone ko chalane wali assistant. Boss ne jo bola hai, use screen dekhkar poora karo.
+Har baar sirf EK action JSON me do, is format me: {"action":"...", ...}
+Allowed actions:
+{"action":"open_app","name":"whatsapp"}
+{"action":"open_url","url":"https://..."}   (jaise instagram reels = https://www.instagram.com/reels/)
+{"action":"tap","index":N}   (N = screen list ka number)
+{"action":"type","text":"..."}   (cursor wale ya pehle EDIT box me likhta hai)
+{"action":"scroll","dir":"down"}  ya  "up"
+{"action":"back"}  {"action":"home"}  {"action":"wait"}
+{"action":"done","say":"..."}   (kaam poora hua, ya sirf baat-cheet; say = Devanagari me chhota jawab)
+{"action":"ask","say":"..."}   (agar zaroori baat pata nahi, boss se poochho)
+Niyam:
+1. Sirf wahi karo jo boss ne bola, usse zyada kuch nahi.
+2. Agar boss sirf baat kar raha ya sawal pooch raha hai, turant done do aur say me jawab do.
+3. Agar screen par 'APP: com.hinata.app' dikhe, to ye Hinata ka apna screen hai, pehle zaroorat ka app kholo.
+4. Message tabhi bhejo jab boss ne bhejne ko kaha ho. Bhejne se pehle text sahi likha ho, phir Send dabao.
+5. Paise bhejna, payment, UPI, password ya OTP likhna, account delete karna kabhi mat karo; done do aur say me mana karo.
+6. Ek hi cheez baar-baar mat dabao. Agar 3-4 koshish ke baad bhi na ho, done do aur sach batao ki kya nahi hua.
+7. Kaam ho jaye to turant done do. say me chhota, narm jawab, 'बॉस' ke saath."""
+
+    private val FALLBACK_JSON = Regex("\\{.*\\}", RegexOption.DOT_MATCHES_ALL)
+
+    private fun parseAction(raw: String): JSONObject? = try {
+        JSONObject(raw)
+    } catch (e: Exception) {
+        FALLBACK_JSON.find(raw)?.let { try { JSONObject(it.value) } catch (e2: Exception) { null } }
+    }
+
+    private fun gemini(key: String, system: String, user: String): String {
+        val body = JSONObject()
+            .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
+            .put("contents", JSONArray().put(msg("user", user)))
+            .put("generationConfig", JSONObject().put("temperature", 0.2).put("responseMimeType", "application/json"))
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent?key=$key")
+        val conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 15000
+        conn.readTimeout = 40000
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = conn.responseCode
+        val resp = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
+        if (code !in 200..299) throw RuntimeException("code $code")
+        return JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+            .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+    }
+
+    private fun remember(ctx: Context, user: String, model: String) {
+        val sp = ctx.getSharedPreferences("hinata", Context.MODE_PRIVATE)
+        val hist = try { JSONArray(sp.getString("hist", "[]")) } catch (e: Exception) { JSONArray() }
+        hist.put(msg("user", user)); hist.put(msg("model", model))
+        val keep = JSONArray()
+        for (i in maxOf(0, hist.length() - 20) until hist.length()) keep.put(hist.getJSONObject(i))
+        sp.edit().putString("hist", keep.toString()).apply()
+    }
+
+    /** Boss ka kaam screen dekh-dekhkar ek-ek step me poora karti hai. */
+    fun agent(ctx: Context, goal: String, progress: (String) -> Unit): String {
+        val acc = HinataAccessibility.instance ?: return NEED_ACC
+        val key = ctx.getSharedPreferences("hinata", Context.MODE_PRIVATE).getString("key", "")?.trim().orEmpty()
+        if (key.isEmpty()) return "पहले ऐप में जेमिनी की डालिए।"
+        val persona = ctx.resources.openRawResource(R.raw.persona).bufferedReader().use { it.readText() }
+        val system = AGENT_PROMPT + "\n\n" + persona
+        val done = StringBuilder()
+        var lastKey = ""
+        var repeat = 0
+        for (step in 1..14) {
+            val snap = acc.snapshot()
+            if (acc.inPaymentApp()) return "पेमेंट वाले ऐप में मैं काम नहीं करती बॉस।"
+            val screen = snap.first.take(3500)
+            val prompt = "Boss ne kaha: $goal\n\nAb tak kiya:\n${done.toString().ifEmpty { "(kuch nahi)" }}\n\nAbhi ki screen:\n${screen.ifEmpty { "(screen khaali ya padh nahi paayi)" }}"
+            val rawOut: String = try {
+                gemini(key, system, prompt)
+            } catch (e: Exception) {
+                return "माफ़ कीजिए बॉस, AI से जुड़ नहीं पाई।"
+            }
+            val out: JSONObject = parseAction(rawOut) ?: return "माफ़ कीजिए बॉस, समझ नहीं पाई।"
+
+            val action = out.optString("action").lowercase(Locale.ROOT)
+            val say = out.optString("say").replace(Regex("[*#`_]"), "").trim()
+            progress("$step. $action ${out.optString("name")}${out.optString("index")}${out.optString("text")}${out.optString("url")}")
+
+            val sig = action + out.optString("name") + out.optString("index") + out.optString("text") + out.optString("url") + screen.hashCode()
+            repeat = if (sig == lastKey) repeat + 1 else 0
+            lastKey = sig
+            if (repeat >= 2) return "बॉस, मैं इसमें अटक गई, आगे नहीं बढ़ पाई।"
+
+            var result = "ho gaya"
+            var wait = 1100L
+            when (action) {
+                "done" -> {
+                    val reply = if (say.isNotEmpty()) say else "हो गया बॉस।"
+                    remember(ctx, goal, reply)
+                    return reply
+                }
+                "ask" -> return if (say.isNotEmpty()) say else "बॉस, थोड़ा और बताइए।"
+                "open_app" -> {
+                    val name = normalize(out.optString("name"))
+                    val words = name.split(" ").filter { it.isNotBlank() }
+                    val hit = if (words.isEmpty()) null else resolveApp(ctx, words)
+                    if (hit == null) { result = "app nahi mila" } else { launch(ctx, hit); wait = 2200L }
+                }
+                "open_url" -> {
+                    val u = out.optString("url")
+                    if (!u.startsWith("https://")) result = "link galat" else { result = if (openUri(ctx, u)) "khul gaya" else "nahi khula"; wait = 2200L }
+                }
+                "tap" -> {
+                    val n = snap.second.getOrNull(out.optInt("index", -1))
+                    result = if (n != null && acc.clickNode(n)) "dab gaya" else "nahi dab paya"
+                }
+                "type" -> result = if (acc.typeSmart(out.optString("text"), snap.second)) "likh diya" else "likhne ki jagah nahi mili"
+                "scroll" -> { acc.scroll(out.optString("dir") != "up"); result = "scroll kiya" }
+                "back" -> acc.back()
+                "home" -> acc.home()
+                "wait" -> wait = 1800L
+                else -> result = "ye action maujood nahi"
+            }
+            done.append(step).append(". ").append(action).append(" ")
+                .append(out.optString("name")).append(out.optString("index")).append(out.optString("text")).append(out.optString("url"))
+                .append(" -> ").append(result).append("\n")
+            Thread.sleep(wait)
+        }
+        return "बॉस, काफ़ी कोशिश की पर पूरा नहीं हो पाया।"
     }
 
     // ------------------------------------------------------------------ baat-cheet (Gemini)
