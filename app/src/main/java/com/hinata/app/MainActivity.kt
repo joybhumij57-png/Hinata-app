@@ -1,13 +1,21 @@
 package com.hinata.app
 
 import android.Manifest
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
+import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -19,6 +27,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.animation.LinearInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -26,51 +35,183 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import kotlin.math.abs
+import kotlin.math.sin
+
+/** Chamakta orb: shaant, sunte, sochte aur bolte waqt alag rang aur chaal. */
+class OrbView(context: Context) : View(context) {
+    /** 0 shaant, 1 sun rahi, 2 soch rahi, 3 bol rahi */
+    var state: Int = 0
+    private var phase = 0f
+    private var cur = 0xFF7FE9FF.toInt()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    private val eval = ArgbEvaluator()
+    private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 4000
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            phase = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        anim.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        anim.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    private fun d(v: Float) = v * resources.displayMetrics.density
+    private fun alpha(color: Int, a: Int) = (color and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
+
+    override fun onDraw(canvas: Canvas) {
+        val target = when (state) {
+            1 -> 0xFF4DFFB0.toInt()
+            2 -> 0xFFFFC857.toInt()
+            3 -> 0xFFB38BFF.toInt()
+            else -> 0xFF7FE9FF.toInt()
+        }
+        cur = eval.evaluate(0.08f, cur, target) as Int
+        val cx = width / 2f
+        val cy = height / 2f
+        val base = minOf(width, height) / 2f * 0.60f
+        val two = (2 * Math.PI).toFloat()
+        val breathe = when (state) {
+            1 -> 0.05f * (0.5f + 0.5f * sin(phase * two * 3))
+            3 -> 0.09f * abs(sin(phase * two * 4))
+            2 -> 0.03f * sin(phase * two * 2)
+            else -> 0.02f * sin(phase * two)
+        }
+
+        // naram roshni
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(
+            cx, cy, base * 2.0f,
+            intArrayOf(alpha(cur, 150), alpha(cur, 45), alpha(cur, 0)),
+            floatArrayOf(0.45f, 0.72f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, base * 2.0f, paint)
+        paint.shader = null
+
+        // faile hue chhalle (sunte ya bolte waqt)
+        if (state == 1 || state == 3) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = d(2f)
+            for (k in 0..1) {
+                val t = ((phase * 2f) + k * 0.5f) % 1f
+                paint.color = alpha(cur, ((1f - t) * 170).toInt())
+                canvas.drawCircle(cx, cy, base * (1.1f + t * 0.75f), paint)
+            }
+        }
+
+        // patli ring
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = d(1.5f)
+        paint.color = alpha(cur, 110)
+        canvas.drawCircle(cx, cy, base * (1.06f + breathe), paint)
+
+        // ghoomte hue chaap
+        val spin = if (state == 2) 3 else 1
+        paint.strokeCap = Paint.Cap.ROUND
+        for (i in 0..2) {
+            val r = base * (1.14f + 0.10f * i) + base * breathe
+            rect.set(cx - r, cy - r, cx + r, cy + r)
+            paint.strokeWidth = d(3.4f - i * 0.8f)
+            paint.color = alpha(cur, 235 - i * 55)
+            val dir = if (i % 2 == 0) 1 else -1
+            val start = phase * 360f * spin * dir * (1 + i)
+            canvas.drawArc(rect, start + i * 70f, 70f + i * 35f, false, paint)
+            canvas.drawArc(rect, start + 180f + i * 70f, 40f + i * 20f, false, paint)
+        }
+    }
+}
+
+/** Gol mic / stop button, chamak ke saath. */
+class MicButton(context: Context) : View(context) {
+    var running: Boolean = false
+        set(v) {
+            field = v
+            invalidate()
+        }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = minOf(width, height) / 2f * 0.70f
+        val c1 = if (running) 0xFFFF5C7A.toInt() else 0xFF7B61FF.toInt()
+        val c2 = if (running) 0xFFB3274F.toInt() else 0xFF29D3FF.toInt()
+
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(
+            cx, cy, r * 1.45f,
+            intArrayOf((c1 and 0x00FFFFFF) or (0x90 shl 24), (c1 and 0x00FFFFFF)),
+            floatArrayOf(0.6f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, r * 1.45f, paint)
+
+        paint.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r, c1, c2, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, r, paint)
+        paint.shader = null
+
+        paint.color = Color.WHITE
+        if (running) {
+            rect.set(cx - r * 0.30f, cy - r * 0.30f, cx + r * 0.30f, cy + r * 0.30f)
+            canvas.drawRoundRect(rect, r * 0.08f, r * 0.08f, paint)
+        } else {
+            rect.set(cx - r * 0.17f, cy - r * 0.48f, cx + r * 0.17f, cy + r * 0.10f)
+            canvas.drawRoundRect(rect, r * 0.17f, r * 0.17f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = r * 0.09f
+            paint.strokeCap = Paint.Cap.ROUND
+            rect.set(cx - r * 0.33f, cy - r * 0.27f, cx + r * 0.33f, cy + r * 0.38f)
+            canvas.drawArc(rect, 0f, 180f, false, paint)
+            canvas.drawLine(cx, cy + r * 0.38f, cx, cy + r * 0.54f, paint)
+            canvas.drawLine(cx - r * 0.17f, cy + r * 0.54f, cx + r * 0.17f, cy + r * 0.54f, paint)
+        }
+    }
+}
 
 class MainActivity : Activity() {
 
-    private lateinit var logView: TextView
-    private lateinit var logScroll: ScrollView
-    private lateinit var ring: View
-    private lateinit var statusChip: TextView
-    private lateinit var toggleBtn: TextView
-    private lateinit var rowMic: TextView
-    private lateinit var rowAcc: TextView
-    private lateinit var rowOverlay: TextView
-    private lateinit var rowKey: TextView
-    private lateinit var setupCard: LinearLayout
+    private class SetupRow(val root: LinearLayout, val badge: TextView)
+
+    private lateinit var orb: OrbView
+    private lateinit var mic: MicButton
+    private lateinit var stateText: TextView
+    private lateinit var subText: TextView
+    private lateinit var chatBox: LinearLayout
+    private lateinit var chatScroll: ScrollView
+    private lateinit var overlay: FrameLayout
     private lateinit var keyField: EditText
+    private lateinit var rowMic: SetupRow
+    private lateinit var rowAcc: SetupRow
+    private lateinit var rowOverlay: SetupRow
+    private lateinit var rowKey: SetupRow
 
-    private var pulse: ObjectAnimator? = null
     private val ui = Handler(Looper.getMainLooper())
-    private var setupShown = false
-
     private val ticker = object : Runnable {
         override fun run() {
             refresh()
-            ui.postDelayed(this, 600)
+            ui.postDelayed(this, 400)
         }
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun shape(color: Int, radiusDp: Int, strokeColor: Int? = null): GradientDrawable =
+    private fun round(color: Int, radiusDp: Int, stroke: Int? = null): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radiusDp).toFloat()
-            if (strokeColor != null) setStroke(dp(1), strokeColor)
+            if (stroke != null) setStroke(dp(1), stroke)
         }
-
-    private fun row(onClick: () -> Unit): TextView = TextView(this).apply {
-        textSize = 15f
-        setTextColor(0xFFE6EBFF.toInt())
-        background = shape(0x22FFFFFF, 12)
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(8) }
-    }
 
     private fun micOk() =
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -81,32 +222,58 @@ class MainActivity : Activity() {
         requestPermissions(perms.toTypedArray(), 1)
     }
 
+    private fun keySaved() =
+        !getSharedPreferences("hinata", Context.MODE_PRIVATE).getString("key", "").isNullOrBlank()
+
+    // ------------------------------------------------------------------ screen banana
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val sp = getSharedPreferences("hinata", MODE_PRIVATE)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xFF0A0E1C.toInt(), 0xFF1B1546.toInt())
-            )
-            setPadding(dp(18), dp(28), dp(18), dp(14))
-        }
-
-        // ---- chehra + chamakta ghera ----
-        val avatar = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(210), dp(210)).apply { gravity = Gravity.CENTER_HORIZONTAL }
-        }
-        ring = View(this).apply {
+        val root = FrameLayout(this).apply {
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x00000000)
-                setStroke(dp(4), 0xFF7FE9FF.toInt())
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(520).toFloat()
+                setGradientCenter(0.5f, 0.28f)
+                colors = intArrayOf(0xFF2A1F6B.toInt(), 0xFF111436.toInt(), 0xFF070914.toInt())
             }
-            alpha = 0.5f
         }
-        avatar.addView(ring, FrameLayout.LayoutParams(dp(204), dp(204), Gravity.CENTER))
+
+        val main = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(26), dp(18), dp(10))
+        }
+
+        // upar ki patti
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(TextView(this).apply {
+            text = "HINATA"
+            textSize = 18f
+            letterSpacing = 0.3f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setTextColor(0xFFFFFFFF.toInt())
+        })
+        top.addView(TextView(this).apply {
+            text = "  v2"
+            textSize = 11f
+            setTextColor(0xFF7C89B0.toInt())
+        })
+        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        top.addView(TextView(this).apply {
+            text = "⚙"
+            textSize = 22f
+            setTextColor(0xFFB9C4EA.toInt())
+            setPadding(dp(10), dp(4), dp(4), dp(4))
+            setOnClickListener { overlay.visibility = View.VISIBLE }
+        })
+        main.addView(top)
+
+        // orb + chehra
+        val orbBox = FrameLayout(this)
+        orb = OrbView(this)
+        orbBox.addView(orb, FrameLayout.LayoutParams(dp(290), dp(290), Gravity.CENTER))
         val face = ImageView(this).apply {
             setImageResource(R.drawable.hinata_face)
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -117,108 +284,196 @@ class MainActivity : Activity() {
                 }
             }
         }
-        avatar.addView(face, FrameLayout.LayoutParams(dp(170), dp(170), Gravity.CENTER))
-        root.addView(avatar)
+        orbBox.addView(face, FrameLayout.LayoutParams(dp(172), dp(172), Gravity.CENTER))
+        main.addView(orbBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(290)))
 
-        root.addView(TextView(this).apply {
-            text = "Hinata"
-            textSize = 28f
+        stateText = TextView(this).apply {
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(0xFFFFFFFF.toInt())
             gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-        })
-        root.addView(TextView(this).apply {
-            text = "आपकी अपनी AI साथी"
+        }
+        main.addView(stateText)
+        subText = TextView(this).apply {
             textSize = 13f
-            setTextColor(0xFF9FB0D9.toInt())
+            setTextColor(0xFF8D9AC4.toInt())
             gravity = Gravity.CENTER
-        })
-
-        statusChip = TextView(this).apply {
-            textSize = 14f
-            setTextColor(0xFF0A0E1C.toInt())
-            background = shape(0xFF7FE9FF.toInt(), 20)
-            setPadding(dp(16), dp(6), dp(16), dp(6))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(12) }
+            setPadding(0, dp(2), 0, dp(6))
         }
-        root.addView(statusChip)
+        main.addView(subText)
 
-        // ---- bada chalu/band button ----
-        toggleBtn = TextView(this).apply {
-            textSize = 18f
+        // baat-cheet
+        chatBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        chatScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(chatBox)
+        }
+        main.addView(chatScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // neeche bada button
+        mic = MicButton(this).apply { setOnClickListener { toggle() } }
+        main.addView(mic, LinearLayout.LayoutParams(dp(110), dp(110)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+
+        root.addView(main, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        // ---- setup parda ----
+        overlay = FrameLayout(this).apply {
+            setBackgroundColor(0xE6070914.toInt())
+            visibility = View.GONE
+            isClickable = true
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = round(0xFF141A38.toInt(), 24, 0x33FFFFFF)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        }
+        card.addView(TextView(this).apply {
+            text = "Setup"
+            textSize = 20f
             setTextColor(0xFFFFFFFF.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, dp(16))
-            setOnClickListener { toggle() }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(16) }
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        card.addView(TextView(this).apply {
+            text = "Jo ✗ ya ! dikhe, use dabao."
+            textSize = 13f
+            setTextColor(0xFF8D9AC4.toInt())
+            setPadding(0, dp(2), 0, dp(8))
+        })
+        rowMic = setupRow("Mic ki ijaazat") { askMic() }
+        rowAcc = setupRow("Accessibility (phone chalane ke liye)") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        root.addView(toggleBtn)
-
-        // ---- setup ----
-        val setupToggle = TextView(this).apply {
-            text = "⚙  Setup"
-            textSize = 14f
-            setTextColor(0xFF9FB0D9.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(4))
-            setOnClickListener {
-                setupShown = !setupShown
-                setupCard.visibility = if (setupShown) View.VISIBLE else View.GONE
-            }
-        }
-        root.addView(setupToggle)
-
-        setupCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        rowMic = row { askMic() }
-        rowAcc = row { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        rowOverlay = row {
+        rowOverlay = setupRow("Display over other apps") {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
-        rowKey = row { }
+        rowKey = setupRow("Gemini key") { }
+        card.addView(rowMic.root)
+        card.addView(rowAcc.root)
+        card.addView(rowOverlay.root)
+        card.addView(rowKey.root)
+
         keyField = EditText(this).apply {
             hint = "Gemini key yahan paste karo"
-            setHintTextColor(0xFF8892A6.toInt())
+            setHintTextColor(0xFF6F7BA3.toInt())
             setTextColor(0xFFFFFFFF.toInt())
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(sp.getString("key", ""))
-            setSingleLine()
-        }
-        val saveKey = row {
-            sp.edit().putString("key", keyField.text.toString().trim()).apply()
-            Bus.line("(Key save ho gayi)")
-        }.apply { text = "💾  Key save karo" }
-        setupCard.addView(rowMic)
-        setupCard.addView(rowAcc)
-        setupCard.addView(rowOverlay)
-        setupCard.addView(rowKey)
-        setupCard.addView(keyField)
-        setupCard.addView(saveKey)
-        setupCard.visibility = View.GONE
-        root.addView(setupCard)
-
-        // ---- baat-cheet ka log ----
-        logScroll = ScrollView(this).apply {
-            background = shape(0x22FFFFFF, 14)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            ).apply { topMargin = dp(12) }
-        }
-        logView = TextView(this).apply {
-            setTextColor(0xFFD2DBF5.toInt())
             textSize = 14f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(getSharedPreferences("hinata", Context.MODE_PRIVATE).getString("key", ""))
+            setSingleLine()
+            background = round(0x22FFFFFF, 12)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            text = Bus.all()
         }
-        logScroll.addView(logView)
-        root.addView(logScroll)
+        card.addView(keyField, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+
+        card.addView(pillButton("Key save karo", 0xFF5B4BFF.toInt()) {
+            getSharedPreferences("hinata", Context.MODE_PRIVATE).edit()
+                .putString("key", keyField.text.toString().trim()).apply()
+            Bus.line("(Key save ho gayi)")
+        })
+        card.addView(pillButton("Band karo", 0x33FFFFFF) { overlay.visibility = View.GONE })
+
+        overlay.addView(card, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ).apply { setMargins(dp(18), 0, dp(18), 0) })
+        root.addView(overlay)
 
         setContentView(root)
     }
 
+    private fun setupRow(label: String, onClick: () -> Unit): SetupRow {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = round(0x18FFFFFF, 14)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        val badge = TextView(this).apply {
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(0xFF0A0E1C.toInt())
+        }
+        row.addView(badge, LinearLayout.LayoutParams(dp(28), dp(28)))
+        row.addView(TextView(this).apply {
+            text = label
+            textSize = 15f
+            setTextColor(0xFFE6EBFF.toInt())
+            setPadding(dp(12), 0, 0, 0)
+        })
+        return SetupRow(row, badge)
+    }
+
+    private fun pillButton(label: String, color: Int, onClick: () -> Unit): TextView = TextView(this).apply {
+        text = label
+        textSize = 15f
+        setTextColor(0xFFFFFFFF.toInt())
+        gravity = Gravity.CENTER
+        background = round(color, 26)
+        setPadding(0, dp(13), 0, dp(13))
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
+    }
+
+    // ------------------------------------------------------------------ chat bubbles
+    private fun bubble(text: String, user: Boolean): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 15f
+        maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+        setTextColor(if (user) 0xFFFFFFFF.toInt() else 0xFFE6EBFF.toInt())
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        val r = dp(18).toFloat()
+        val s = dp(4).toFloat()
+        background = if (user) {
+            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF6C4DFF.toInt(), 0xFF3D7BFF.toInt())).apply {
+                cornerRadii = floatArrayOf(r, r, r, r, s, s, r, r)
+            }
+        } else {
+            GradientDrawable().apply {
+                setColor(0x26FFFFFF)
+                setStroke(dp(1), 0x33FFFFFF)
+                cornerRadii = floatArrayOf(s, s, r, r, r, r, r, r)
+            }
+        }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = if (user) Gravity.END else Gravity.START
+            topMargin = dp(8)
+        }
+    }
+
+    private fun caption(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 12f
+        setTextColor(0xFF6F7BA3.toInt())
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4) }
+    }
+
+    private fun addLine(s: String) {
+        val v: View = when {
+            s.isBlank() || s.trim().startsWith("(sun rahi") -> return
+            s.startsWith("Aap:") -> bubble(s.removePrefix("Aap:").trim(), true)
+            s.startsWith("Hinata:") -> bubble(s.removePrefix("Hinata:").trim(), false)
+            else -> caption(s.trim())
+        }
+        chatBox.addView(v)
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    // ------------------------------------------------------------------ chalana aur dikhana
     private fun toggle() {
         if (Bus.running) {
             stopService(Intent(this, VoiceService::class.java))
@@ -231,58 +486,41 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun refresh() {
-        val accOk = HinataAccessibility.instance != null
-        val overlayOk = Settings.canDrawOverlays(this)
-        val keyOk = !getSharedPreferences("hinata", MODE_PRIVATE).getString("key", "").isNullOrBlank()
-        val mic = micOk()
-        rowMic.text = (if (mic) "✓  " else "✗  ") + "Mic ki ijaazat"
-        rowAcc.text = (if (accOk) "✓  " else "✗  ") + "Accessibility chalu"
-        rowOverlay.text = (if (overlayOk) "✓  " else "✗  ") + "Display over other apps"
-        rowKey.text = (if (keyOk) "✓  " else "✗  ") + "Gemini key save hai"
-
-        val running = Bus.running
-        toggleBtn.text = if (running) "■  Hinata band karo" else "▶  Hinata chalu karo"
-        toggleBtn.background = shape(if (running) 0xFFB3374F.toInt() else 0xFF5B4BFF.toInt(), 28)
-        statusChip.text = if (running) Bus.state else "तैयार"
-        if (running) startPulse() else stopPulse()
-    }
-
-    private fun startPulse() {
-        if (pulse != null) return
-        pulse = ObjectAnimator.ofPropertyValuesHolder(
-            ring,
-            PropertyValuesHolder.ofFloat("scaleX", 1f, 1.1f),
-            PropertyValuesHolder.ofFloat("scaleY", 1f, 1.1f),
-            PropertyValuesHolder.ofFloat("alpha", 1f, 0.3f)
-        ).apply {
-            duration = 900
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            start()
+    private fun setBadge(row: SetupRow, ok: Boolean) {
+        row.badge.text = if (ok) "✓" else "!"
+        row.badge.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (ok) 0xFF4DFFB0.toInt() else 0xFFFFC857.toInt())
         }
     }
 
-    private fun stopPulse() {
-        pulse?.cancel()
-        pulse = null
-        ring.scaleX = 1f
-        ring.scaleY = 1f
-        ring.alpha = 0.5f
+    private fun refresh() {
+        setBadge(rowMic, micOk())
+        setBadge(rowAcc, HinataAccessibility.instance != null)
+        setBadge(rowOverlay, Settings.canDrawOverlays(this))
+        setBadge(rowKey, keySaved())
+
+        val running = Bus.running
+        mic.running = running
+        val st = Bus.state
+        orb.state = when {
+            !running -> 0
+            st.contains("सुन") -> 1
+            st.contains("सोच") || st.contains("काम") -> 2
+            st.contains("बोल") -> 3
+            else -> 0
+        }
+        stateText.text = if (running) st else "तैयार"
+        subText.text = if (running) "बोलिए, मैं सुन रही हूँ" else "नीचे का बटन दबाकर मुझे जगाइए"
     }
 
     override fun onResume() {
         super.onResume()
-        logView.text = Bus.all()
-        Bus.onLine = { s ->
-            runOnUiThread {
-                logView.append(s + "\n")
-                logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
-            }
-        }
-        if (!micOk() || HinataAccessibility.instance == null) {
-            setupShown = true
-            setupCard.visibility = View.VISIBLE
+        chatBox.removeAllViews()
+        Bus.all().lines().forEach { addLine(it) }
+        Bus.onLine = { s -> runOnUiThread { addLine(s) } }
+        if (!micOk() || HinataAccessibility.instance == null || !keySaved()) {
+            overlay.visibility = View.VISIBLE
         }
         ui.post(ticker)
     }
@@ -290,7 +528,6 @@ class MainActivity : Activity() {
     override fun onPause() {
         ui.removeCallbacks(ticker)
         Bus.onLine = null
-        stopPulse()
         super.onPause()
     }
 }
