@@ -191,7 +191,7 @@ class MainActivity : Activity() {
     private lateinit var subText: TextView
     private lateinit var chatBox: LinearLayout
     private lateinit var chatScroll: ScrollView
-    private lateinit var overlay: FrameLayout
+    private lateinit var setupSheet: FrameLayout
     private lateinit var keyField: EditText
     private lateinit var typeField: EditText
     private lateinit var rowMic: SetupRow
@@ -270,7 +270,7 @@ class MainActivity : Activity() {
             textSize = 22f
             setTextColor(0xFFB9C4EA.toInt())
             setPadding(dp(10), dp(4), dp(4), dp(4))
-            setOnClickListener { overlay.visibility = View.VISIBLE }
+            setOnClickListener { setupSheet.visibility = View.VISIBLE }
         })
         main.addView(top)
 
@@ -364,7 +364,7 @@ class MainActivity : Activity() {
         root.addView(main, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         // ---- setup parda ----
-        overlay = FrameLayout(this).apply {
+        setupSheet = FrameLayout(this).apply {
             setBackgroundColor(0xE6070914.toInt())
             visibility = View.GONE
             isClickable = true
@@ -419,12 +419,12 @@ class MainActivity : Activity() {
                 .putString("key", keyField.text.toString().trim()).apply()
             Bus.line("(Key save ho gayi)")
         })
-        card.addView(pillButton("Band karo", 0x33FFFFFF) { overlay.visibility = View.GONE })
+        card.addView(pillButton("Band karo", 0x33FFFFFF) { setupSheet.visibility = View.GONE })
 
-        overlay.addView(card, FrameLayout.LayoutParams(
+        setupSheet.addView(card, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER
         ).apply { setMargins(dp(18), 0, dp(18), 0) })
-        root.addView(overlay)
+        root.addView(setupSheet)
 
         setContentView(root)
     }
@@ -581,7 +581,7 @@ class MainActivity : Activity() {
         Bus.all().lines().forEach { addLine(it) }
         Bus.onLine = { s -> runOnUiThread { addLine(s) } }
         if (!micOk() || HinataAccessibility.instance == null || !keySaved()) {
-            overlay.visibility = View.VISIBLE
+            setupSheet.visibility = View.VISIBLE
         }
         ui.post(ticker)
     }
