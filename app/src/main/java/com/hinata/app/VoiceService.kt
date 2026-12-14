@@ -58,7 +58,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         }
         running = true
         Bus.running = true
-        Bus.state = "चालू हो रही हूँ…"
+        Bus.state = "Chalu ho rahi hoon…"
         Bus.line("(Hinata chalu)")
         return START_STICKY
     }
@@ -76,7 +76,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             @Deprecated("old API")
             override fun onError(id: String?) = afterSpeech()
         })
-        say("नमस्ते बॉस! मैं हिनाता हूँ। बताइए, क्या करूँ?")
+        say("Namaste boss! Main Hinata hoon. Bataiye, kya karun?")
     }
 
     private fun afterSpeech() {
@@ -92,9 +92,11 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
 
     private fun say(text: String) {
         Bus.line("Hinata: $text")
-        Bus.state = "बोल रही हूँ…"
+        Bus.state = "Bol rahi hoon…"
         speaking = true
         recognizer?.cancel()
+        val latin = text.count { it.code < 128 } > text.length * 0.7
+        tts?.language = if (latin) Locale("en", "IN") else Locale("hi", "IN")
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u" + System.currentTimeMillis())
     }
 
@@ -115,7 +117,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         }
         try {
             recognizer?.startListening(i)
-            Bus.state = "सुन रही हूँ…"
+            Bus.state = "Sun rahi hoon…"
             Bus.line("(sun rahi hu...)")
         } catch (e: Exception) {
             restartRecognizer()
@@ -135,12 +137,12 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             return
         }
         Bus.line("Aap: $text")
-        Bus.state = "सोच रही हूँ…"
+        Bus.state = "Soch rahi hoon…"
         Thread {
             val t = Brain.normalize(text)
             val exit = Regex("(^|\\s)(bye|exit|alvida|अलविदा|बाय)(\\s|$)").containsMatchIn(t)
             val reply = if (exit) {
-                "ठीक है, फिर मिलते हैं!"
+                "Theek hai, phir milte hain!"
             } else {
                 Brain.respond(this, text) { Bus.line("   ($it)") }
             }
@@ -175,7 +177,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     override fun onDestroy() {
         running = false
         Bus.running = false
-        Bus.state = "तैयार"
+        Bus.state = "Tayyar"
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         tts?.shutdown()

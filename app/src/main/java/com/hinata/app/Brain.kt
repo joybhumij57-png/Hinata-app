@@ -19,7 +19,7 @@ import java.util.Locale
 object Brain {
 
     private const val MODEL = "gemini-flash-lite-latest"
-    private const val NEED_ACC = "पहले एक्सेसिबिलिटी चालू कीजिए।"
+    private const val NEED_ACC = "Pehle Accessibility chalu kijiye."
 
     private val DEV = mapOf(
         "खोलो" to "kholo", "खोल" to "khol", "रील्स" to "reels", "रील" to "reels",
@@ -82,39 +82,39 @@ object Brain {
             val shorts = has(t, "shorts", "short", "youtube") && !has(t, "insta", "instagram")
             val ok = openUri(ctx, if (shorts) "https://www.youtube.com/shorts" else "https://www.instagram.com/reels/")
             return when {
-                !ok -> "ये खुल नहीं पाया।"
-                shorts -> "यूट्यूब शॉर्ट्स खोल रही हूँ।"
-                else -> "इंस्टाग्राम रील्स खोल रही हूँ।"
+                !ok -> "Ye khul nahi paya."
+                shorts -> "YouTube Shorts khol rahi hoon."
+                else -> "Instagram Reels khol rahi hoon."
             }
         }
 
         if (has(t, "torch", "flashlight")) return setTorch(ctx, !has(t, "off", "band"))
 
-        if (has(t, "screenshot")) return withAcc(acc) { if (it.screenshot()) "स्क्रीनशॉट ले लिया।" else "स्क्रीनशॉट नहीं ले पाई।" }
-        if (has(t, "notification", "notifications")) return withAcc(acc) { it.notifications(); "नोटिफिकेशन खोल दिए।" }
-        if (has(t, "recents", "recent")) return withAcc(acc) { it.recents(); "रीसेंट ऐप्स खोल दिए।" }
-        if (has(t, "lock")) return withAcc(acc) { if (it.lockScreen()) "फ़ोन लॉक कर दिया।" else "लॉक नहीं कर पाई।" }
-        if (has(t, "home") && !has(t, "open")) return withAcc(acc) { it.home(); "होम पर आ गई।" }
-        if (has(t, "back", "wapas", "peeche")) return withAcc(acc) { it.back(); "पीछे आ गई।" }
+        if (has(t, "screenshot")) return withAcc(acc) { if (it.screenshot()) "Screenshot le liya." else "Screenshot nahi le paayi." }
+        if (has(t, "notification", "notifications")) return withAcc(acc) { it.notifications(); "Notifications khol diye." }
+        if (has(t, "recents", "recent")) return withAcc(acc) { it.recents(); "Recent apps khol diye." }
+        if (has(t, "lock")) return withAcc(acc) { if (it.lockScreen()) "Phone lock kar diya." else "Lock nahi kar paayi." }
+        if (has(t, "home") && !has(t, "open")) return withAcc(acc) { it.home(); "Home par aa gayi." }
+        if (has(t, "back", "wapas", "peeche")) return withAcc(acc) { it.back(); "Peeche aa gayi." }
 
         if (scrollWord) {
             val up = has(t, "upar", "up", "pichli", "pichla", "previous")
-            return withAcc(acc) { it.scroll(!up); if (up) "ऊपर कर दिया।" else "नीचे कर दिया।" }
+            return withAcc(acc) { it.scroll(!up); if (up) "Upar kar diya." else "Neeche kar diya." }
         }
 
         Regex("^\\s*(?:type|likho|likh)\\s+(.+)", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
             val text = m.groupValues[1].trim()
             return withAcc(acc) {
                 when {
-                    it.inPaymentApp() -> "पेमेंट वाले ऐप में मैं टाइप नहीं करती।"
-                    it.typeText(text) -> "लिख दिया।"
-                    else -> "टाइप करने की जगह नहीं मिली। पहले लिखने वाले बॉक्स पर टैप कीजिए।"
+                    it.inPaymentApp() -> "Payment wale app mein main type nahi karti."
+                    it.typeText(text) -> "Likh diya."
+                    else -> "Type karne ki jagah nahi mili. Pehle likhne wale box par tap kijiye."
                 }
             }
         }
         Regex("^\\s*(?:click|tap|dabao|press)\\s+(.+)", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
             val label = m.groupValues[1].trim()
-            return withAcc(acc) { if (it.tapText(label)) "दबा दिया।" else "स्क्रीन पर '$label' नहीं दिखा।" }
+            return withAcc(acc) { if (it.tapText(label)) "Daba diya." else "Screen par '$label' nahi dikha." }
         }
 
         if (has(t, "volume")) {
@@ -124,18 +124,18 @@ object Brain {
                 has(t, "full", "max", "zyada", "badha") -> max
                 has(t, "mute", "band") -> 0
                 has(t, "kam", "low") -> max / 4
-                else -> return "वॉल्यूम फुल, कम या म्यूट बोलिए।"
+                else -> return "Volume full, kam ya mute boliye."
             }
             am.setStreamVolume(AudioManager.STREAM_MUSIC, level, 0)
-            return "वॉल्यूम बदल दिया।"
+            return "Volume badal diya."
         }
 
         if (has(t, "time", "samay") && !has(t, "alarm")) {
-            return "अभी " + SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date()) + " हुए हैं।"
+            return "Abhi " + SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date()) + " hue hain."
         }
         if (has(t, "battery")) {
             val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-            return "बैटरी ${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} प्रतिशत है।"
+            return "Battery ${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} percent hai."
         }
 
         // App kholna: 'khol/open' pakka, 'on/chalu/chalao' halka (app mile tabhi)
@@ -146,7 +146,7 @@ object Brain {
             if (words.isNotEmpty()) {
                 val hit = resolveApp(ctx, words)
                 if (hit != null) return launch(ctx, hit)
-                if (strong) return words.joinToString(" ") + " मुझे फ़ोन में नहीं मिला।"
+                if (strong) return words.joinToString(" ") + " mujhe phone mein nahi mila."
             }
         }
         return null
@@ -192,13 +192,13 @@ object Brain {
     }
 
     private fun launch(ctx: Context, app: Pair<String, String>): String {
-        val li = ctx.packageManager.getLaunchIntentForPackage(app.second) ?: return "${app.first} नहीं खुल पाया।"
+        val li = ctx.packageManager.getLaunchIntentForPackage(app.second) ?: return "${app.first} nahi khul paya."
         li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             launcher(ctx).startActivity(li)
-            "${app.first} खोल रही हूँ।"
+            "${app.first} khol rahi hoon."
         } catch (e: Exception) {
-            "${app.first} नहीं खुल पाया। 'Display over other apps' की इजाज़त दीजिए।"
+            "${app.first} nahi khul paya. 'Display over other apps' ki ijaazat dijiye."
         }
     }
 
@@ -208,9 +208,9 @@ object Brain {
             cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
         }
         cm.setTorchMode(id, on)
-        if (on) "टॉर्च चालू कर दी।" else "टॉर्च बंद कर दी।"
+        if (on) "Torch on kar di." else "Torch off kar di."
     } catch (e: Exception) {
-        "टॉर्च नहीं चल पाई।"
+        "Torch nahi chal paayi."
     }
 
     // ------------------------------------------------------------------ agent: screen dekhkar kaam
@@ -223,7 +223,7 @@ Allowed actions:
 {"action":"type","text":"..."}   (cursor wale ya pehle EDIT box me likhta hai)
 {"action":"scroll","dir":"down"}  ya  "up"
 {"action":"back"}  {"action":"home"}  {"action":"wait"}
-{"action":"done","say":"..."}   (kaam poora hua, ya sirf baat-cheet; say = Devanagari me chhota jawab)
+{"action":"done","say":"..."}   (kaam poora hua, ya sirf baat-cheet; say = Hinglish (Roman letters) me chhota jawab)
 {"action":"ask","say":"..."}   (agar zaroori baat pata nahi, boss se poochho)
 Niyam:
 1. Sirf wahi karo jo boss ne bola, usse zyada kuch nahi.
@@ -232,7 +232,7 @@ Niyam:
 4. Message tabhi bhejo jab boss ne bhejne ko kaha ho. Bhejne se pehle text sahi likha ho, phir Send dabao.
 5. Paise bhejna, payment, UPI, password ya OTP likhna, account delete karna kabhi mat karo; done do aur say me mana karo.
 6. Ek hi cheez baar-baar mat dabao. Agar 3-4 koshish ke baad bhi na ho, done do aur sach batao ki kya nahi hua.
-7. Kaam ho jaye to turant done do. say me chhota, narm jawab, 'बॉस' ke saath."""
+7. Kaam ho jaye to turant done do. say me chhota, narm jawab, 'boss' ke saath."""
 
     private val FALLBACK_JSON = Regex("\\{.*\\}", RegexOption.DOT_MATCHES_ALL)
 
@@ -275,7 +275,7 @@ Niyam:
     fun agent(ctx: Context, goal: String, progress: (String) -> Unit): String {
         val acc = HinataAccessibility.instance ?: return NEED_ACC
         val key = ctx.getSharedPreferences("hinata", Context.MODE_PRIVATE).getString("key", "")?.trim().orEmpty()
-        if (key.isEmpty()) return "पहले ऐप में जेमिनी की डालिए।"
+        if (key.isEmpty()) return "Pehle app mein Gemini key daliye."
         val persona = ctx.resources.openRawResource(R.raw.persona).bufferedReader().use { it.readText() }
         val system = AGENT_PROMPT + "\n\n" + persona
         val done = StringBuilder()
@@ -283,15 +283,15 @@ Niyam:
         var repeat = 0
         for (step in 1..14) {
             val snap = acc.snapshot()
-            if (acc.inPaymentApp()) return "पेमेंट वाले ऐप में मैं काम नहीं करती बॉस।"
+            if (acc.inPaymentApp()) return "Payment wale app mein main kaam nahi karti, boss."
             val screen = snap.first.take(3500)
             val prompt = "Boss ne kaha: $goal\n\nAb tak kiya:\n${done.toString().ifEmpty { "(kuch nahi)" }}\n\nAbhi ki screen:\n${screen.ifEmpty { "(screen khaali ya padh nahi paayi)" }}"
             val rawOut: String = try {
                 gemini(key, system, prompt)
             } catch (e: Exception) {
-                return "माफ़ कीजिए बॉस, AI से जुड़ नहीं पाई।"
+                return "Maaf kijiye boss, AI se jud nahi paayi."
             }
-            val out: JSONObject = parseAction(rawOut) ?: return "माफ़ कीजिए बॉस, समझ नहीं पाई।"
+            val out: JSONObject = parseAction(rawOut) ?: return "Maaf kijiye boss, samajh nahi paayi."
 
             val action = out.optString("action").lowercase(Locale.ROOT)
             val say = out.optString("say").replace(Regex("[*#`_]"), "").trim()
@@ -300,17 +300,17 @@ Niyam:
             val sig = action + out.optString("name") + out.optString("index") + out.optString("text") + out.optString("url") + screen.hashCode()
             repeat = if (sig == lastKey) repeat + 1 else 0
             lastKey = sig
-            if (repeat >= 2) return "बॉस, मैं इसमें अटक गई, आगे नहीं बढ़ पाई।"
+            if (repeat >= 2) return "Boss, main isme atak gayi, aage nahi badh paayi."
 
             var result = "ho gaya"
             var wait = 1100L
             when (action) {
                 "done" -> {
-                    val reply = if (say.isNotEmpty()) say else "हो गया बॉस।"
+                    val reply = if (say.isNotEmpty()) say else "Ho gaya boss."
                     remember(ctx, goal, reply)
                     return reply
                 }
-                "ask" -> return if (say.isNotEmpty()) say else "बॉस, थोड़ा और बताइए।"
+                "ask" -> return if (say.isNotEmpty()) say else "Boss, thoda aur bataiye."
                 "open_app" -> {
                     val name = normalize(out.optString("name"))
                     val words = name.split(" ").filter { it.isNotBlank() }
@@ -337,7 +337,7 @@ Niyam:
                 .append(" -> ").append(result).append("\n")
             Thread.sleep(wait)
         }
-        return "बॉस, काफ़ी कोशिश की पर पूरा नहीं हो पाया।"
+        return "Boss, kaafi koshish ki par poora nahi ho paaya."
     }
 
     // ------------------------------------------------------------------ baat-cheet (Gemini)
@@ -347,7 +347,7 @@ Niyam:
     fun chat(ctx: Context, user: String): String {
         val sp = ctx.getSharedPreferences("hinata", Context.MODE_PRIVATE)
         val key = sp.getString("key", "")?.trim().orEmpty()
-        if (key.isEmpty()) return "पहले ऐप में जेमिनी की डालिए।"
+        if (key.isEmpty()) return "Pehle app mein Gemini key daliye."
         return try {
             val persona = ctx.resources.openRawResource(R.raw.persona).bufferedReader().use { it.readText() }
             val hist = JSONArray(sp.getString("hist", "[]"))
@@ -372,7 +372,7 @@ Niyam:
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = conn.responseCode
             val resp = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
-            if (code !in 200..299) return "माफ़ कीजिए, AI से जुड़ नहीं पाई। (कोड $code)"
+            if (code !in 200..299) return "Maaf kijiye, AI se jud nahi paayi. (code $code)"
 
             val text = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
@@ -384,7 +384,7 @@ Niyam:
             sp.edit().putString("hist", keep.toString()).apply()
             text
         } catch (e: Exception) {
-            "माफ़ कीजिए, AI से जुड़ नहीं पाई।"
+            "Maaf kijiye, AI se jud nahi paayi."
         }
     }
 
@@ -394,7 +394,7 @@ Niyam:
         val reply = when {
             simple != null -> simple
             HinataAccessibility.instance != null -> {
-                Bus.state = "काम कर रही हूँ…"
+                Bus.state = "Kaam kar rahi hoon…"
                 agent(ctx, text, progress)
             }
             else -> chat(ctx, text)
@@ -403,7 +403,9 @@ Niyam:
     }
 
 
-    /** Chhote jawab ke aakhir me 'बॉस' jodta hai. */
+    /** Chhote jawab ke aakhir me ', boss' jodta hai. */
     fun boss(reply: String): String =
-        if (reply.length < 45 && reply.endsWith("।") && !reply.contains("बॉस")) reply.dropLast(1) + " बॉस।" else reply
+        if (reply.length < 45 && !reply.lowercase().contains("boss") && !reply.contains("बॉस"))
+            reply.trimEnd('.', '!', '।', ' ') + ", boss."
+        else reply
 }

@@ -325,7 +325,7 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(2), dp(6), dp(2))
         }
         typeField = EditText(this).apply {
-            hint = "यहाँ लिखकर बात कीजिए…"
+            hint = "Yahan likhkar baat kijiye…"
             setHintTextColor(0xFF6F7BA3.toInt())
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 15f
@@ -528,7 +528,7 @@ class MainActivity : Activity() {
             val reply = try {
                 Brain.respond(ctx, text) { Bus.line("   ($it)") }
             } catch (e: Exception) {
-                "माफ़ कीजिए बॉस, कुछ गड़बड़ हो गई।"
+                "Maaf kijiye boss, kuch gadbad ho gayi."
             }
             Bus.line("Hinata: $reply")
         }.start()
@@ -566,13 +566,13 @@ class MainActivity : Activity() {
         val st = Bus.state
         orb.state = when {
             !running -> 0
-            st.contains("सुन") -> 1
-            st.contains("सोच") || st.contains("काम") -> 2
-            st.contains("बोल") -> 3
+            st.contains("Sun") -> 1
+            st.contains("Soch") || st.contains("Kaam") -> 2
+            st.contains("Bol") -> 3
             else -> 0
         }
-        stateText.text = if (running) st else "तैयार"
-        subText.text = if (running) "बोलिए, मैं सुन रही हूँ" else "नीचे का बटन दबाकर मुझे जगाइए"
+        stateText.text = if (running) st else "Tayyar"
+        subText.text = if (running) "Boliye, main sun rahi hoon" else "Neeche ka button dabakar mujhe jagaiye"
     }
 
     override fun onResume() {
