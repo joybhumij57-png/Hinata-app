@@ -2,6 +2,8 @@ package com.hinata.app
 
 /** Service aur screen ke beech ka chhota sandesh-raasta. */
 object Bus {
+    @Volatile var running = false
+    @Volatile var state = "तैयार"
     @Volatile
     var onLine: ((String) -> Unit)? = null
     private val log = StringBuilder()

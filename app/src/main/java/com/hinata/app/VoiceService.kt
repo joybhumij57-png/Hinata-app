@@ -57,6 +57,8 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             return START_NOT_STICKY
         }
         running = true
+        Bus.running = true
+        Bus.state = "चालू हो रही हूँ…"
         Bus.line("(Hinata chalu)")
         return START_STICKY
     }
@@ -90,6 +92,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
 
     private fun say(text: String) {
         Bus.line("Hinata: $text")
+        Bus.state = "बोल रही हूँ…"
         speaking = true
         recognizer?.cancel()
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u" + System.currentTimeMillis())
@@ -112,6 +115,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         }
         try {
             recognizer?.startListening(i)
+            Bus.state = "सुन रही हूँ…"
             Bus.line("(sun rahi hu...)")
         } catch (e: Exception) {
             restartRecognizer()
@@ -131,6 +135,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             return
         }
         Bus.line("Aap: $text")
+        Bus.state = "सोच रही हूँ…"
         Thread {
             val t = Brain.normalize(text)
             val exit = Regex("(^|\\s)(bye|exit|alvida|अलविदा|बाय)(\\s|$)").containsMatchIn(t)
@@ -169,6 +174,8 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
 
     override fun onDestroy() {
         running = false
+        Bus.running = false
+        Bus.state = "तैयार"
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         tts?.shutdown()
