@@ -193,6 +193,8 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private lateinit var setupSheet: FrameLayout
     private lateinit var keyField: EditText
+    private lateinit var elevenField: EditText
+    private lateinit var fishField: EditText
     private lateinit var typeField: EditText
     private lateinit var rowMic: SetupRow
     private lateinit var rowAcc: SetupRow
@@ -414,10 +416,49 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10) })
 
-        card.addView(pillButton("Key save karo", 0xFF5B4BFF.toInt()) {
+        card.addView(TextView(this).apply {
+            text = "Awaaz (optional): koi ek ya dono bharo, ek khatam ho to dusri khud chal jayegi"
+            textSize = 12f
+            setTextColor(0xFF8D9AC4.toInt())
+            setPadding(0, dp(12), 0, dp(2))
+        })
+        val sp = getSharedPreferences("hinata", Context.MODE_PRIVATE)
+        elevenField = EditText(this).apply {
+            hint = "ElevenLabs key yahan paste karo"
+            setHintTextColor(0xFF6F7BA3.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 14f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(sp.getString("elevenKey", ""))
+            setSingleLine()
+            background = round(0x22FFFFFF, 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        card.addView(elevenField, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+        fishField = EditText(this).apply {
+            hint = "Fish Audio key yahan paste karo"
+            setHintTextColor(0xFF6F7BA3.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 14f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(sp.getString("fishKey", ""))
+            setSingleLine()
+            background = round(0x22FFFFFF, 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        card.addView(fishField, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+
+        card.addView(pillButton("Keys save karo", 0xFF5B4BFF.toInt()) {
             getSharedPreferences("hinata", Context.MODE_PRIVATE).edit()
-                .putString("key", keyField.text.toString().trim()).apply()
-            Bus.line("(Key save ho gayi)")
+                .putString("key", keyField.text.toString().trim())
+                .putString("elevenKey", elevenField.text.toString().trim())
+                .putString("fishKey", fishField.text.toString().trim())
+                .apply()
+            Bus.line("(Keys save ho gayi)")
         })
         card.addView(pillButton("Band karo", 0x33FFFFFF) { setupSheet.visibility = View.GONE })
 

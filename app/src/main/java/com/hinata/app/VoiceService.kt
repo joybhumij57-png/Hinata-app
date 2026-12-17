@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -26,6 +27,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    private var player: MediaPlayer? = null
     private var running = false
     private var speaking = false
     private var exitAfterSpeech = false
@@ -90,14 +92,56 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         }
     }
 
+    /** boss ne dono me se koi key di hai to pehle wahi try karo (ElevenLabs, phir Fish Audio),
+     *  warna seedha phone ki awaaz. Dono fail ho jayein to bhi phone ki awaaz bol deti hai. */
     private fun say(text: String) {
         Bus.line("Hinata: $text")
         Bus.state = "Bol rahi hoon…"
         speaking = true
         recognizer?.cancel()
+        val ctx = applicationContext
+        val hasOnlineVoice = Voice.elevenKey(ctx).isNotEmpty() || Voice.fishKey(ctx).isNotEmpty()
+        if (!hasOnlineVoice) {
+            speakDevice(text)
+            return
+        }
+        Thread {
+            val result = try {
+                Voice.synthesize(ctx, text)
+            } catch (e: Exception) {
+                null
+            }
+            handler.post {
+                if (result != null) {
+                    Bus.line("   (awaaz: ${result.second})")
+                    playAudio(text, result.first)
+                } else {
+                    speakDevice(text)
+                }
+            }
+        }.start()
+    }
+
+    private fun speakDevice(text: String) {
         val latin = text.count { it.code < 128 } > text.length * 0.7
         tts?.language = if (latin) Locale("en", "IN") else Locale("hi", "IN")
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u" + System.currentTimeMillis())
+    }
+
+    private fun playAudio(text: String, bytes: ByteArray) {
+        try {
+            val f = Voice.saveToTemp(applicationContext, bytes)
+            player?.release()
+            player = MediaPlayer().apply {
+                setDataSource(f.absolutePath)
+                setOnCompletionListener { afterSpeech() }
+                setOnErrorListener { _, _, _ -> afterSpeech(); true }
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            speakDevice(text)
+        }
     }
 
     private fun listen() {
@@ -181,6 +225,8 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         tts?.shutdown()
+        player?.release()
+        player = null
         Bus.line("(Hinata band)")
         super.onDestroy()
     }
