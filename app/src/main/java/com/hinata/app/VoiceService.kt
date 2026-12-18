@@ -7,18 +7,25 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import kotlin.math.abs
 import java.util.Locale
 
 /** Hinata ki sunne-bolne wali service: bolti hai, phir sunti hai (apni awaaz nahi sunti). */
@@ -31,6 +38,22 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     private var running = false
     private var speaking = false
     private var exitAfterSpeech = false
+
+    private var windowManager: WindowManager? = null
+    private var bubble: OrbView? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private val bubbleTicker = object : Runnable {
+        override fun run() {
+            val st = Bus.state
+            bubble?.state = when {
+                st.contains("Sun") -> 1
+                st.contains("Soch") || st.contains("kaam") -> 2
+                st.contains("Bol") -> 3
+                else -> 0
+            }
+            handler.postDelayed(this, 350)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -51,6 +74,79 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             .build()
         ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         tts = TextToSpeech(this, this)
+        addBubble()
+        handler.post(bubbleTicker)
+    }
+
+    /** Siri jaisa chhota chamakta button, jo kisi bhi app ke upar tairta rehta hai. */
+    private fun addBubble() {
+        if (!Settings.canDrawOverlays(this)) {
+            Bus.line("(Floating button ke liye 'Display over other apps' ki ijaazat chahiye)")
+            return
+        }
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        windowManager = wm
+        val size = (64 * resources.displayMetrics.density).toInt()
+        val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        val params = WindowManager.LayoutParams(
+            size, size, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        )
+        params.gravity = Gravity.TOP or Gravity.START
+        params.x = (16 * resources.displayMetrics.density).toInt()
+        params.y = (120 * resources.displayMetrics.density).toInt()
+        bubbleParams = params
+
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+        val orb = OrbView(this).apply {
+            setOnTouchListener { _, ev ->
+                when (ev.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = ev.rawX; downY = ev.rawY
+                        startX = params.x; startY = params.y
+                        moved = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - downX
+                        val dy = ev.rawY - downY
+                        if (abs(dx) > 10 || abs(dy) > 10) moved = true
+                        params.x = startX + dx.toInt()
+                        params.y = startY + dy.toInt()
+                        try { wm.updateViewLayout(this, params) } catch (e: Exception) {}
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!moved) {
+                            val open = Intent(this@VoiceService, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(open)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        bubble = orb
+        try {
+            wm.addView(orb, params)
+        } catch (e: Exception) {
+            Bus.line("(Floating button nahi dikh paya)")
+        }
+    }
+
+    private fun removeBubble() {
+        try {
+            bubble?.let { windowManager?.removeView(it) }
+        } catch (e: Exception) {
+        }
+        bubble = null
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -227,6 +323,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         tts?.shutdown()
         player?.release()
         player = null
+        removeBubble()
         Bus.line("(Hinata band)")
         super.onDestroy()
     }
