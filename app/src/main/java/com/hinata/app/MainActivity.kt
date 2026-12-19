@@ -43,10 +43,12 @@ class OrbView(context: Context) : View(context) {
     /** 0 shaant, 1 sun rahi, 2 soch rahi, 3 bol rahi */
     var state: Int = 0
     private var phase = 0f
-    private var cur = 0xFF7FE9FF.toInt()
+    private var cur = 0xFFFF9B40.toInt()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val eval = ArgbEvaluator()
+    private val rnd = java.util.Random(7)
+    private val particles = List(40) { Pair(rnd.nextFloat() * 360f, 0.78f + rnd.nextFloat() * 0.5f) }
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 4000
         repeatCount = ValueAnimator.INFINITE
@@ -72,22 +74,27 @@ class OrbView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val target = when (state) {
-            1 -> 0xFF4DFFB0.toInt()
-            2 -> 0xFFFFC857.toInt()
-            3 -> 0xFFB38BFF.toInt()
-            else -> 0xFF7FE9FF.toInt()
+            1 -> 0xFFFFC266.toInt()
+            2 -> 0xFFFFD98A.toInt()
+            3 -> 0xFFFF6A2B.toInt()
+            else -> 0xFFFF9B40.toInt()
         }
         cur = eval.evaluate(0.08f, cur, target) as Int
         val cx = width / 2f
         val cy = height / 2f
         val base = minOf(width, height) / 2f * 0.60f
         val two = (2 * Math.PI).toFloat()
+        // bolte waqt (state 3) jyada zor se dhadke/hile, jaise jeeta-jaagta ho
         val breathe = when (state) {
             1 -> 0.05f * (0.5f + 0.5f * sin(phase * two * 3))
-            3 -> 0.09f * abs(sin(phase * two * 4))
+            3 -> 0.17f * abs(sin(phase * two * 5))
             2 -> 0.03f * sin(phase * two * 2)
             else -> 0.02f * sin(phase * two)
         }
+        val jitterX = if (state == 3) d(3f) * sin(phase * two * 7) else 0f
+        val jitterY = if (state == 3) d(2f) * sin(phase * two * 6 + 1f) else 0f
+        canvas.save()
+        canvas.translate(jitterX, jitterY)
 
         // naram roshni
         paint.style = Paint.Style.FILL
@@ -130,19 +137,32 @@ class OrbView(context: Context) : View(context) {
             canvas.drawArc(rect, start + 180f + i * 70f, 40f + i * 20f, false, paint)
         }
 
-        // jhuke hue "3D globe" jaise orbit halke (Jarvis energy-ball look)
+        // jhuke hue "3D globe" jaise wireframe halke (Jarvis energy-ball look)
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
         val orbitR = base * 1.0f
-        for (i in 0..2) {
+        for (i in 0..4) {
             canvas.save()
             canvas.translate(cx, cy)
-            canvas.rotate((phase * 360f * (if (i % 2 == 0) 0.6f else -0.6f)) + i * 55f)
+            canvas.rotate((phase * 360f * (if (i % 2 == 0) 0.5f else -0.5f)) + i * 38f)
             paint.strokeWidth = d(1f)
-            paint.color = alpha(cur, 55)
-            val flat = orbitR * (0.3f + i * 0.18f)
+            paint.color = alpha(cur, 60)
+            val flat = orbitR * (0.2f + i * 0.17f)
             canvas.drawOval(-orbitR, -flat, orbitR, flat, paint)
             canvas.restore()
+        }
+
+        // chamakti chingariyan (particle dust) ghoomte hue
+        paint.style = Paint.Style.FILL
+        val dustR = base * 1.5f
+        for ((ang, rf) in particles) {
+            val a = Math.toRadians((ang + phase * 40f).toDouble())
+            val r = dustR * rf
+            val px = cx + r * cos(a).toFloat()
+            val py = cy + r * sin(a).toFloat()
+            val tw = 0.3f + 0.7f * abs(sin(phase * two * 2 + ang))
+            paint.color = alpha(cur, (120 * tw).toInt())
+            canvas.drawCircle(px, py, d(1.3f), paint)
         }
 
         // nikalti hui kiranen, jaisa energy spikes
@@ -172,6 +192,7 @@ class OrbView(context: Context) : View(context) {
         )
         canvas.drawCircle(cx, cy, coreR * 2.4f, paint)
         paint.shader = null
+        canvas.restore()
     }
 }
 
