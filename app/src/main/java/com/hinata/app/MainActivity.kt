@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -26,18 +25,17 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** Chamakta orb: shaant, sunte, sochte aur bolte waqt alag rang aur chaal. */
@@ -131,6 +129,49 @@ class OrbView(context: Context) : View(context) {
             canvas.drawArc(rect, start + i * 70f, 70f + i * 35f, false, paint)
             canvas.drawArc(rect, start + 180f + i * 70f, 40f + i * 20f, false, paint)
         }
+
+        // jhuke hue "3D globe" jaise orbit halke (Jarvis energy-ball look)
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        val orbitR = base * 1.0f
+        for (i in 0..2) {
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.rotate((phase * 360f * (if (i % 2 == 0) 0.6f else -0.6f)) + i * 55f)
+            paint.strokeWidth = d(1f)
+            paint.color = alpha(cur, 55)
+            val flat = orbitR * (0.3f + i * 0.18f)
+            canvas.drawOval(-orbitR, -flat, orbitR, flat, paint)
+            canvas.restore()
+        }
+
+        // nikalti hui kiranen, jaisa energy spikes
+        val spokeCount = 7
+        for (i in 0 until spokeCount) {
+            val ang = Math.toRadians(
+                (i * (360f / spokeCount) + phase * 360f * (if (i % 2 == 0) 1.3f else -0.8f)).toDouble()
+            )
+            val len = base * (0.55f + 0.45f * abs(sin(phase * two * 2 + i)))
+            val innerR = base * 0.24f
+            val x1 = cx + innerR * cos(ang).toFloat()
+            val y1 = cy + innerR * sin(ang).toFloat()
+            val x2 = cx + len * cos(ang).toFloat()
+            val y2 = cy + len * sin(ang).toFloat()
+            paint.strokeWidth = d(1.3f)
+            paint.color = alpha(cur, (60 + 90 * abs(sin(phase * two + i))).toInt())
+            canvas.drawLine(x1, y1, x2, y2, paint)
+        }
+
+        // chamakta hua core, dil jaisa
+        val coreR = base * (0.22f + breathe * 1.6f)
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(
+            cx, cy, coreR * 2.4f,
+            intArrayOf(0xFFFFFFFF.toInt(), alpha(cur, 235), alpha(cur, 0)),
+            floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, coreR * 2.4f, paint)
+        paint.shader = null
     }
 }
 
@@ -276,21 +317,10 @@ class MainActivity : Activity() {
         })
         main.addView(top)
 
-        // orb + chehra
+        // Jarvis jaisa chamakta energy-orb (chehre ki photo ki jagah)
         val orbBox = FrameLayout(this)
         orb = OrbView(this)
         orbBox.addView(orb, FrameLayout.LayoutParams(dp(250), dp(250), Gravity.CENTER))
-        val face = ImageView(this).apply {
-            setImageResource(R.drawable.hinata_face)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            clipToOutline = true
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setOval(0, 0, view.width, view.height)
-                }
-            }
-        }
-        orbBox.addView(face, FrameLayout.LayoutParams(dp(148), dp(148), Gravity.CENTER))
         main.addView(orbBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(250)))
 
         stateText = TextView(this).apply {
