@@ -329,6 +329,20 @@ class MainActivity : Activity() {
             setTextColor(0xFF7C89B0.toInt())
         })
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val voiceSp = getSharedPreferences("hinata", Context.MODE_PRIVATE)
+        val voiceBtn = TextView(this).apply {
+            text = if (voiceSp.getBoolean("voiceOn", true)) "🔊" else "🔇"
+            textSize = 20f
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        voiceBtn.setOnClickListener {
+            val sp = getSharedPreferences("hinata", Context.MODE_PRIVATE)
+            val nowOn = !sp.getBoolean("voiceOn", true)
+            sp.edit().putBoolean("voiceOn", nowOn).apply()
+            voiceBtn.text = if (nowOn) "🔊" else "🔇"
+            Bus.line(if (nowOn) "(Awaaz on — ab bolkar jawab degi)" else "(Awaaz off — ab chup-chaap kaam karegi, bina bole)")
+        }
+        top.addView(voiceBtn)
         top.addView(TextView(this).apply {
             text = "⚙"
             textSize = 22f

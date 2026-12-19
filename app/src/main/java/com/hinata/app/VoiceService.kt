@@ -190,12 +190,21 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
 
     /** boss ne dono me se koi key di hai to pehle wahi try karo (ElevenLabs, phir Fish Audio),
      *  warna seedha phone ki awaaz. Dono fail ho jayein to bhi phone ki awaaz bol deti hai. */
+    private fun voiceOn(ctx: android.content.Context) =
+        ctx.getSharedPreferences("hinata", MODE_PRIVATE).getBoolean("voiceOn", true)
+
     private fun say(text: String) {
         Bus.line("Hinata: $text")
+        val ctx = applicationContext
+        if (!voiceOn(ctx)) {
+            // Awaaz band hai boss ne — chup-chaap kaam turant karte jao, bina bole
+            Bus.state = "Tayyar"
+            afterSpeech()
+            return
+        }
         Bus.state = "Bol rahi hoon…"
         speaking = true
         recognizer?.cancel()
-        val ctx = applicationContext
         val hasOnlineVoice = Voice.elevenKey(ctx).isNotEmpty() || Voice.fishKey(ctx).isNotEmpty()
         if (!hasOnlineVoice) {
             speakDevice(text)
