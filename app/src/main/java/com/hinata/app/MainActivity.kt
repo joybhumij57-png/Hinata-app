@@ -573,8 +573,9 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 2)
             return
         }
-        @Suppress("UNCHECKED_CAST")
-        val (previewView, handOverlay) = gestureBox.tag as Pair<androidx.camera.view.PreviewView, HandOverlayView>
+        val tagPair = gestureBox.tag as Pair<*, *>
+        val previewView = tagPair.first as androidx.camera.view.PreviewView
+        val handOverlay = tagPair.second as HandOverlayView
         gestureBox.visibility = View.VISIBLE
         Bus.line("(Haath-ishaara mode chalu — haath dikhao: khula haath=torch on, I-love-you=torch off, mutthi=home, ungli upar=back, victory=screenshot, thumbs up/down=volume)")
         gestureEngine = GestureEngine(this, previewView, handOverlay) { gestureName ->

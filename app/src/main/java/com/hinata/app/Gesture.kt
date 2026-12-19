@@ -83,7 +83,7 @@ class GestureEngine(
         executor = Executors.newSingleThreadExecutor()
         try {
             val base = BaseOptions.builder().setModelAssetPath("gesture_recognizer.task").build()
-            val options = com.google.mediapipe.tasks.vision.gesturerecognizer.GestureRecognizerOptions.builder()
+            val options = GestureRecognizer.GestureRecognizerOptions.builder()
                 .setBaseOptions(base)
                 .setRunningMode(RunningMode.LIVE_STREAM)
                 .setNumHands(1)
@@ -100,7 +100,7 @@ class GestureEngine(
         providerFuture.addListener({
             val provider = providerFuture.get()
             cameraProvider = provider
-            val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
             val analysis = ImageAnalysis.Builder()
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
