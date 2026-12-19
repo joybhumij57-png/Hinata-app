@@ -8,6 +8,9 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
@@ -38,6 +41,48 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     private var running = false
     private var speaking = false
     private var exitAfterSpeech = false
+    private var hasFocus = false
+    private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    private var focusRequest: AudioFocusRequest? = null
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { }
+
+    /** Background music ko pura band karne ke bajaye sirf halka "duck" (dheema) karne ko kaho,
+     *  taaki mic sunte waqt gaana ruke na, sirf aawaaz kam ho jaye. */
+    private fun requestDuckFocus() {
+        if (hasFocus) return
+        hasFocus = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(focusListener)
+                .build()
+            focusRequest = req
+            audioManager.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            )
+        }
+    }
+
+    /** Sunna/bolna khatam, music ko wapas poori aawaaz me chhod do. */
+    private fun releaseFocus() {
+        if (!hasFocus) return
+        hasFocus = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(focusListener)
+        }
+    }
 
     private var windowManager: WindowManager? = null
     private var bubble: OrbView? = null
@@ -265,10 +310,12 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         try {
+            requestDuckFocus()
             recognizer?.startListening(i)
             Bus.state = "Sun rahi hoon…"
             Bus.line("(sun rahi hu...)")
         } catch (e: Exception) {
+            releaseFocus()
             restartRecognizer()
         }
     }
@@ -303,6 +350,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     }
 
     override fun onError(error: Int) {
+        releaseFocus()
         if (!running || speaking) return
         when (error) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
@@ -319,7 +367,10 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     override fun onBeginningOfSpeech() {}
     override fun onRmsChanged(rmsdB: Float) {}
     override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onEndOfSpeech() {}
+    override fun onEndOfSpeech() {
+        // boss ne bolna band kar diya, ab music ko wapas poori aawaaz de do
+        releaseFocus()
+    }
     override fun onPartialResults(partialResults: Bundle?) {}
     override fun onEvent(eventType: Int, params: Bundle?) {}
 
@@ -327,6 +378,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         running = false
         Bus.running = false
         Bus.state = "Tayyar"
+        releaseFocus()
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         tts?.shutdown()
