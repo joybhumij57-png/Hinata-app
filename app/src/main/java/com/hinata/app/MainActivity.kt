@@ -262,6 +262,8 @@ class MainActivity : Activity() {
     private lateinit var rowAcc: SetupRow
     private lateinit var rowOverlay: SetupRow
     private lateinit var rowKey: SetupRow
+    private lateinit var gestureBox: FrameLayout
+    private var gestureEngine: GestureEngine? = null
 
     private val ui = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -343,6 +345,13 @@ class MainActivity : Activity() {
             Bus.line(if (nowOn) "(Awaaz on — ab bolkar jawab degi)" else "(Awaaz off — ab chup-chaap kaam karegi, bina bole)")
         }
         top.addView(voiceBtn)
+        val gestureBtn = TextView(this).apply {
+            text = "🖐"
+            textSize = 20f
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        gestureBtn.setOnClickListener { toggleGesture() }
+        top.addView(gestureBtn)
         top.addView(TextView(this).apply {
             text = "⚙"
             textSize = 22f
@@ -532,7 +541,52 @@ class MainActivity : Activity() {
         ).apply { setMargins(dp(18), 0, dp(18), 0) })
         root.addView(setupSheet)
 
+        // haath-ishaare wala chhota camera box, side me (Iron Man lab jaisa)
+        gestureBox = FrameLayout(this).apply {
+            background = round(0xCC0A0E1F.toInt(), 16, 0x55FF9B40)
+            clipToOutline = false
+            visibility = View.GONE
+        }
+        val previewView = androidx.camera.view.PreviewView(this).apply {
+            scaleType = androidx.camera.view.PreviewView.ScaleType.FILL_CENTER
+        }
+        val handOverlay = HandOverlayView(this)
+        gestureBox.addView(previewView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        gestureBox.addView(handOverlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        gestureBox.tag = Pair(previewView, handOverlay)
+        root.addView(gestureBox, FrameLayout.LayoutParams(dp(130), dp(170), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(70); rightMargin = dp(14)
+        })
+
         setContentView(root)
+    }
+
+    private fun toggleGesture() {
+        if (gestureBox.visibility == View.VISIBLE) {
+            gestureEngine?.stop()
+            gestureEngine = null
+            gestureBox.visibility = View.GONE
+            Bus.line("(Haath-ishaara mode band)")
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 2)
+            return
+        }
+        @Suppress("UNCHECKED_CAST")
+        val (previewView, handOverlay) = gestureBox.tag as Pair<androidx.camera.view.PreviewView, HandOverlayView>
+        gestureBox.visibility = View.VISIBLE
+        Bus.line("(Haath-ishaara mode chalu — haath dikhao: khula haath=torch on, I-love-you=torch off, mutthi=home, ungli upar=back, victory=screenshot, thumbs up/down=volume)")
+        gestureEngine = GestureEngine(this, previewView, handOverlay) { gestureName ->
+            val cmd = gestureToCommand(gestureName) ?: return@GestureEngine
+            ui.post { Bus.line("(ishaara: $gestureName)") }
+            val ctx = applicationContext
+            Thread {
+                val reply = try { Brain.respond(ctx, cmd) { } } catch (e: Exception) { null }
+                if (reply != null) Bus.line("Hinata: $reply")
+            }.start()
+        }
+        gestureEngine?.start()
     }
 
     private fun setupRow(label: String, onClick: () -> Unit): SetupRow {
@@ -695,6 +749,18 @@ class MainActivity : Activity() {
     override fun onPause() {
         ui.removeCallbacks(ticker)
         Bus.onLine = null
+        gestureEngine?.stop()
+        gestureEngine = null
+        if (::gestureBox.isInitialized) gestureBox.visibility = View.GONE
         super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            toggleGesture()
+        }
     }
 }
