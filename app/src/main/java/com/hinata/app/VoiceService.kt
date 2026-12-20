@@ -317,10 +317,16 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     private var wasPinching = false
     private var lastClickAt = 0L
 
-    /** Brain se bulaya jaata hai jab user "mouse chalu/band karo" bole. */
+    /** Brain se bulaya jaata hai jab user "mouse chalu/band karo" bole.
+     *  NOTE: voice command ek background Thread par process hota hai, lekin View banana aur
+     *  WindowManager.addView() sirf main/UI thread par chal sakte hain — isliye yahan kaam ko
+     *  main thread par post karte hain. Iska matlab yeh turant "ho gaya" nahi bata sakta,
+     *  isliye jab haath-ishaara 🖐 pehle se on ho, hum turant "chalu ho rahi hai" maan lete hain
+     *  aur agar permission jaisi koi asli dikkat aaye to Bus.line() se alag se bata dete hain. */
     fun setMouseMode(on: Boolean): Boolean {
-        if (on) startMouseMode() else stopMouseMode()
-        return mouseMode
+        if (on && !gestureOn) return false
+        handler.post { if (on) startMouseMode() else stopMouseMode() }
+        return on
     }
 
     private fun startMouseMode() {
