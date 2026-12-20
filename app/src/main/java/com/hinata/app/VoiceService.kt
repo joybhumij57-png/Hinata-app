@@ -328,7 +328,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         if (!gestureOn) { Bus.line("(Pehle haath-ishaara 🖐 mode chalu karo)"); return }
         if (!Settings.canDrawOverlays(this)) { Bus.line("(Mouse ke liye 'Display over other apps' ijaazat chahiye)"); return }
         val wm = (windowManager ?: getSystemService(WINDOW_SERVICE) as WindowManager).also { windowManager = it }
-        val size = (26 * resources.displayMetrics.density).toInt()
+        val size = (34 * resources.displayMetrics.density).toInt()
         val params = WindowManager.LayoutParams(
             size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -354,16 +354,18 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         wasPinching = false
     }
 
-    /** Har camera frame par bulaya jaata hai (main thread par) — cursor ko move karo, pinch par tap karo. */
+    /** Har camera frame par bulaya jaata hai (main thread par) — cursor ko move karo, pinch par tap karo.
+     *  Cursor ek asli mouse-pointer (teer/arrow) jaisa dikhta hai — iski nok (tip), yaani jahan se
+     *  vah "point" karta hai, view ke top-left corner par hai, bilkul laptop ke cursor ki tarah. */
     private fun updateCursor(xNorm: Float, yNorm: Float, pinching: Boolean) {
         val dot = cursorView ?: return
         val params = cursorParams ?: return
         val dm = resources.displayMetrics
-        val half = (13 * dm.density).toInt()
-        val screenX = (xNorm.coerceIn(0f, 1f) * dm.widthPixels).toInt() - half
-        val screenY = (yNorm.coerceIn(0f, 1f) * dm.heightPixels).toInt() - half
-        params.x = screenX.coerceIn(0, dm.widthPixels - half * 2)
-        params.y = screenY.coerceIn(0, dm.heightPixels - half * 2)
+        val size = (34 * dm.density).toInt()
+        val tipX = (xNorm.coerceIn(0f, 1f) * dm.widthPixels).toInt()
+        val tipY = (yNorm.coerceIn(0f, 1f) * dm.heightPixels).toInt()
+        params.x = tipX.coerceIn(0, dm.widthPixels - size)
+        params.y = tipY.coerceIn(0, dm.heightPixels - size)
         dot.pinching = pinching
         try { windowManager?.updateViewLayout(dot, params) } catch (_: Exception) {}
         dot.invalidate()
@@ -371,8 +373,8 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         val now = android.os.SystemClock.uptimeMillis()
         if (pinching && !wasPinching && now - lastClickAt > 700) {
             lastClickAt = now
-            val tapX = (params.x + half).toFloat()
-            val tapY = (params.y + half).toFloat()
+            val tapX = params.x.toFloat()
+            val tapY = params.y.toFloat()
             Thread {
                 try { HinataAccessibility.instance?.tapAt(tapX, tapY) } catch (_: Exception) {}
             }.start()
@@ -578,21 +580,39 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     }
 }
 
-/** Chhota sa gol cursor jo haath ke saath screen par ghoomta hai — pinch karne par rang badal jaata hai. */
+/** Laptop/computer jaisa asli mouse-pointer (teer/arrow) — iski nok (sabse upar-bayan wala point)
+ *  hi haath ki ungli ki asli jagah hai. Pinch (click) karne par rang hara ho jaata hai. */
 private class CursorDotView(ctx: android.content.Context) : android.view.View(ctx) {
     @Volatile var pinching = false
-    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    private val ringPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        style = android.graphics.Paint.Style.STROKE
-        strokeWidth = ctx.resources.displayMetrics.density * 2f
+    private val d = ctx.resources.displayMetrics.density
+    private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.FILL
     }
+    private val outline = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 1.6f * d
+        color = 0xFF1A1208.toInt()
+    }
+    private val arrow = android.graphics.Path()
+
+    private fun buildArrow(s: Float) {
+        arrow.reset()
+        // Classic pointer shape, tip at (0,0) — top-left of the view
+        arrow.moveTo(0f, 0f)
+        arrow.lineTo(0f, s * 0.78f)
+        arrow.lineTo(s * 0.22f, s * 0.58f)
+        arrow.lineTo(s * 0.38f, s * 0.92f)
+        arrow.lineTo(s * 0.52f, s * 0.86f)
+        arrow.lineTo(s * 0.36f, s * 0.52f)
+        arrow.lineTo(s * 0.62f, s * 0.50f)
+        arrow.close()
+    }
+
     override fun onDraw(canvas: android.graphics.Canvas) {
         super.onDraw(canvas)
-        val cx = width / 2f; val cy = height / 2f
-        val r = (width.coerceAtMost(height) / 2f) - ringPaint.strokeWidth
-        paint.color = if (pinching) 0xFF34D058.toInt() else 0xFFFF9B40.toInt()
-        ringPaint.color = 0xAAFFFFFF.toInt()
-        canvas.drawCircle(cx, cy, r, paint)
-        canvas.drawCircle(cx, cy, r, ringPaint)
+        if (arrow.isEmpty) buildArrow(width.toFloat())
+        fill.color = if (pinching) 0xFF34D058.toInt() else 0xFFFFFFFF.toInt()
+        canvas.drawPath(arrow, fill)
+        canvas.drawPath(arrow, outline)
     }
 }

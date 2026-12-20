@@ -33,31 +33,32 @@ private class SimpleLifecycleOwner : LifecycleOwner {
     fun destroy() { registry.currentState = Lifecycle.State.DESTROYED }
 }
 
-/** Haath ke 21 points screen par dikhane wala chhota overlay. */
+/**
+ * Haath ka chhota status-indicator overlay. Chhoti camera box mein asli skeleton lines
+ * draw karna kaafi confusing dikhta hai kyunki preview thoda crop hota hai aur points
+ * usse match nahi karte — isliye sirf "haath mila ya nahi" aur jo gesture pehchana
+ * gaya uska naam dikhate hain, jo dekhne mein zyada saaf aur sahi hota hai.
+ */
 class HandOverlayView(ctx: Context) : View(ctx) {
-    @Volatile var points: List<Pair<Float, Float>> = emptyList()
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFC266.toInt(); style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x99FF9B40.toInt(); style = Paint.Style.STROKE; strokeWidth = 4f
+    @Volatile var handFound: Boolean = false
+    @Volatile var gestureLabel: String = ""
+    private val density = ctx.resources.displayMetrics.density
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 3f * density
     }
-    private val links = listOf(
-        0 to 1, 1 to 2, 2 to 3, 3 to 4,
-        0 to 5, 5 to 6, 6 to 7, 7 to 8,
-        5 to 9, 9 to 10, 10 to 11, 11 to 12,
-        9 to 13, 13 to 14, 14 to 15, 15 to 16,
-        13 to 17, 17 to 18, 18 to 19, 19 to 20,
-        0 to 17
-    )
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt(); textSize = 12f * density; textAlign = Paint.Align.CENTER
+        setShadowLayer(4f, 0f, 0f, 0xFF000000.toInt())
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val pts = points
-        if (pts.size < 21) return
-        for ((a, b) in links) {
-            val p1 = pts[a]; val p2 = pts[b]
-            canvas.drawLine(p1.first * width, p1.second * height, p2.first * width, p2.second * height, line)
+        val pad = 8f * density
+        ring.color = if (handFound) 0xFF34D058.toInt() else 0x66FFFFFF.toInt()
+        canvas.drawCircle(width - pad - 6f * density, pad + 6f * density, 6f * density, ring)
+        if (handFound && gestureLabel.isNotEmpty()) {
+            canvas.drawText(gestureLabel, width / 2f, height - pad - 4f * density, text)
         }
-        for (p in pts) canvas.drawCircle(p.first * width, p.second * height, 6f, dot)
     }
 }
 
@@ -138,15 +139,16 @@ class GestureEngine(
         val landmarksList = result.landmarks()
         val now = SystemClock.uptimeMillis()
         if (landmarksList.isEmpty()) {
-            overlay.points = emptyList()
+            overlay.handFound = false
+            overlay.gestureLabel = ""
             overlay.postInvalidate()
             wristHistory.clear()
+            lastGesture = ""
             return
         }
         val raw = landmarksList[0]
         val pts = raw.map { (1f - it.x()) to it.y() } // selfie mirror ke liye x ulta
-        overlay.points = pts
-        overlay.postInvalidate()
+        overlay.handFound = true
 
         // cursor: ungli ke agle sirey (index fingertip) ki jagah, aur "pinch" (chutki) se click
         val indexTip = pts[8]
@@ -162,27 +164,35 @@ class GestureEngine(
         val top = if (gestures.isNotEmpty() && gestures[0].isNotEmpty()) gestures[0][0] else null
         val name = top?.categoryName()
         val score = top?.score() ?: 0f
+        val confident = !name.isNullOrEmpty() && name != "None" && score >= 0.65f
 
-        if (!name.isNullOrEmpty() && name != "None" && score >= 0.65f) {
-            wristHistory.clear()
-            val sameAsLast = name == lastGesture
-            if (sameAsLast && now - lastFireAt < 1500) return
-            lastGesture = name
+        overlay.gestureLabel = if (confident) name!! else ""
+        overlay.postInvalidate()
+
+        // Naya (ya kaafi der baad dobara wahi) ishaara ho to turant command chalao.
+        // NOTE: agar yahan har baar "confident" hone par turant return kar diya jaaye (jaisa
+        // pehle tha), to swipe wala motion kabhi check hi nahi hota — kyunki haath hilate
+        // waqt bhi vahi static shape (khula/mutthi) baar-baar "confident" dikhta rehta hai.
+        // Isliye sirf TAB firing karo jab gesture naya ho ya cooldown khatam ho chuka ho;
+        // baaki waqt neeche jaake wrist-motion (swipe) bhi check hoga.
+        if (confident && (name != lastGesture || now - lastFireAt > 1500)) {
+            lastGesture = name!!
             lastFireAt = now
+            wristHistory.clear()
             onGesture(name)
             return
         }
-        lastGesture = ""
+        if (!confident) lastGesture = ""
 
-        // koi fix ishaara nahi (haath khula/neutral hai) — tez motion ho to swipe maano
+        // haath ki motion dekho (swipe) — static gesture ke saath-saath bhi chalta hai
         wristHistory.addLast(Pt(now, wrist.first, wrist.second))
-        while (wristHistory.isNotEmpty() && now - wristHistory.first().t > 450) wristHistory.removeFirst()
-        if (wristHistory.size < 3 || now - lastSwipeAt < 800) return
+        while (wristHistory.isNotEmpty() && now - wristHistory.first().t > 400) wristHistory.removeFirst()
+        if (wristHistory.size < 2 || now - lastSwipeAt < 700) return
         val first = wristHistory.first()
         val dx = wrist.first - first.x
         val dy = wrist.second - first.y
         val adx = kotlin.math.abs(dx); val ady = kotlin.math.abs(dy)
-        val threshold = 0.26f
+        val threshold = 0.15f
         if (adx < threshold && ady < threshold) return
         val dir = if (adx > ady) {
             if (dx > 0) "right" else "left"
