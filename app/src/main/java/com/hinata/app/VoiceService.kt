@@ -328,9 +328,10 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         if (!gestureOn) { Bus.line("(Pehle haath-ishaara 🖐 mode chalu karo)"); return }
         if (!Settings.canDrawOverlays(this)) { Bus.line("(Mouse ke liye 'Display over other apps' ijaazat chahiye)"); return }
         val wm = (windowManager ?: getSystemService(WINDOW_SERVICE) as WindowManager).also { windowManager = it }
-        val size = (34 * resources.displayMetrics.density).toInt()
+        val cw = (22 * resources.displayMetrics.density).toInt()
+        val ch = (32 * resources.displayMetrics.density).toInt()
         val params = WindowManager.LayoutParams(
-            size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            cw, ch, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         )
@@ -361,11 +362,12 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         val dot = cursorView ?: return
         val params = cursorParams ?: return
         val dm = resources.displayMetrics
-        val size = (34 * dm.density).toInt()
+        val cw = (22 * dm.density).toInt()
+        val ch = (32 * dm.density).toInt()
         val tipX = (xNorm.coerceIn(0f, 1f) * dm.widthPixels).toInt()
         val tipY = (yNorm.coerceIn(0f, 1f) * dm.heightPixels).toInt()
-        params.x = tipX.coerceIn(0, dm.widthPixels - size)
-        params.y = tipY.coerceIn(0, dm.heightPixels - size)
+        params.x = tipX.coerceIn(0, dm.widthPixels - cw)
+        params.y = tipY.coerceIn(0, dm.heightPixels - ch)
         dot.pinching = pinching
         try { windowManager?.updateViewLayout(dot, params) } catch (_: Exception) {}
         dot.invalidate()
@@ -587,30 +589,38 @@ private class CursorDotView(ctx: android.content.Context) : android.view.View(ct
     private val d = ctx.resources.displayMetrics.density
     private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = android.graphics.Paint.Style.FILL
+        setShadowLayer(3f * d, 0f, 1f * d, 0x80000000.toInt())
     }
     private val outline = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = android.graphics.Paint.Style.STROKE
-        strokeWidth = 1.6f * d
+        strokeWidth = 1.1f * d
         color = 0xFF1A1208.toInt()
     }
     private val arrow = android.graphics.Path()
+    private var built = false
 
-    private fun buildArrow(s: Float) {
+    init {
+        // shadowLayer ke liye software layer chahiye, warna hardware layer par shadow nahi dikhta
+        setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+    }
+
+    private fun buildArrow(w: Float, h: Float) {
         arrow.reset()
-        // Classic pointer shape, tip at (0,0) — top-left of the view
+        // Thin classic laptop-mouse pointer, tip at (0,0) — top-left of the view
         arrow.moveTo(0f, 0f)
-        arrow.lineTo(0f, s * 0.78f)
-        arrow.lineTo(s * 0.22f, s * 0.58f)
-        arrow.lineTo(s * 0.38f, s * 0.92f)
-        arrow.lineTo(s * 0.52f, s * 0.86f)
-        arrow.lineTo(s * 0.36f, s * 0.52f)
-        arrow.lineTo(s * 0.62f, s * 0.50f)
+        arrow.lineTo(0f, h * 0.82f)
+        arrow.lineTo(w * 0.28f, h * 0.60f)
+        arrow.lineTo(w * 0.46f, h * 0.97f)
+        arrow.lineTo(w * 0.60f, h * 0.90f)
+        arrow.lineTo(w * 0.40f, h * 0.55f)
+        arrow.lineTo(w * 0.74f, h * 0.52f)
         arrow.close()
+        built = true
     }
 
     override fun onDraw(canvas: android.graphics.Canvas) {
         super.onDraw(canvas)
-        if (arrow.isEmpty) buildArrow(width.toFloat())
+        if (!built) buildArrow(width.toFloat(), height.toFloat())
         fill.color = if (pinching) 0xFF34D058.toInt() else 0xFFFFFFFF.toInt()
         canvas.drawPath(arrow, fill)
         canvas.drawPath(arrow, outline)
