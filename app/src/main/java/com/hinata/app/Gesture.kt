@@ -107,9 +107,13 @@ class GestureEngine(
             val provider = providerFuture.get()
             cameraProvider = provider
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+            @Suppress("DEPRECATION")
             val analysis = ImageAnalysis.Builder()
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                // chhoti resolution = har frame jaldi process hota hai = kam lag, haath tez
+                // move karne par bhi tracking chhutti nahi (motion blur bhi kam asar karta hai)
+                .setTargetResolution(android.util.Size(320, 240))
                 .build()
             analysis.setAnalyzer(executor!!) { image -> processFrame(image) }
             try {

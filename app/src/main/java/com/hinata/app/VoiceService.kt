@@ -293,7 +293,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
                 }.start()
             },
             onCursor = { xNorm, yNorm, pinching ->
-                if (mouseMode) handler.post { updateCursor(xNorm, yNorm, pinching) }
+                if (mouseMode) postCursorUpdate(xNorm, yNorm, pinching)
             }
         )
         gestureEngine?.start()
@@ -316,6 +316,29 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     private var cursorParams: WindowManager.LayoutParams? = null
     private var wasPinching = false
     private var lastClickAt = 0L
+    private var smoothX = -1f
+    private var smoothY = -1f
+
+    // Camera har frame (jaise 15-30 baar/second) onCursor() bulati hai. Pehle yeh har baar
+    // handler.post{} kar deta tha — agar main thread thoda bhi busy ho (bolna/TTS, UI, etc.)
+    // to post-kiye hue purane frame line mein jama ho jaate the aur cursor "peeche se pakadte"
+    // hue dikhta tha (lag jaisa). Ab sirf EK update kabhi bhi pending rehta hai, baaki sab
+    // naye values pe seedha overwrite ho jaate hain — isse cursor hamesha latest position
+    // dikhata hai, line mein atak kar purana data nahi chalata.
+    @Volatile private var pendingCursorX = 0f
+    @Volatile private var pendingCursorY = 0f
+    @Volatile private var pendingPinching = false
+    private val cursorUpdateScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun postCursorUpdate(xNorm: Float, yNorm: Float, pinching: Boolean) {
+        pendingCursorX = xNorm; pendingCursorY = yNorm; pendingPinching = pinching
+        if (cursorUpdateScheduled.compareAndSet(false, true)) {
+            handler.post {
+                cursorUpdateScheduled.set(false)
+                updateCursor(pendingCursorX, pendingCursorY, pendingPinching)
+            }
+        }
+    }
 
     /** Brain se bulaya jaata hai jab user "mouse chalu/band karo" bole.
      *  NOTE: voice command ek background Thread par process hota hai, lekin View banana aur
@@ -359,19 +382,30 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         cursorParams = null
         mouseMode = false
         wasPinching = false
+        smoothX = -1f; smoothY = -1f
     }
 
     /** Har camera frame par bulaya jaata hai (main thread par) — cursor ko move karo, pinch par tap karo.
      *  Cursor ek asli mouse-pointer (teer/arrow) jaisa dikhta hai — iski nok (tip), yaani jahan se
-     *  vah "point" karta hai, view ke top-left corner par hai, bilkul laptop ke cursor ki tarah. */
-    private fun updateCursor(xNorm: Float, yNorm: Float, pinching: Boolean) {
+     *  vah "point" karta hai, view ke top-left corner par hai, bilkul laptop ke cursor ki tarah.
+     *  Raw camera reading thodi kaanpti (jitter) hoti hai, isliye halka sa smoothing lagaya hai
+     *  taaki cursor bina jhatke, seedha haath ke saath chale — zyada smoothing nahi, warna
+     *  cursor peeche chalne wala (laggy) lagne lagta hai. */
+    private fun updateCursor(xNormRaw: Float, yNormRaw: Float, pinching: Boolean) {
         val dot = cursorView ?: return
         val params = cursorParams ?: return
         val dm = resources.displayMetrics
         val cw = (22 * dm.density).toInt()
         val ch = (32 * dm.density).toInt()
-        val tipX = (xNorm.coerceIn(0f, 1f) * dm.widthPixels).toInt()
-        val tipY = (yNorm.coerceIn(0f, 1f) * dm.heightPixels).toInt()
+
+        if (smoothX < 0f) { smoothX = xNormRaw; smoothY = yNormRaw } else {
+            val a = 0.55f // zyada rakha taaki responsiveness bani rahe, bas chhoti kaanp hat jaaye
+            smoothX += (xNormRaw - smoothX) * a
+            smoothY += (yNormRaw - smoothY) * a
+        }
+
+        val tipX = (smoothX.coerceIn(0f, 1f) * dm.widthPixels).toInt()
+        val tipY = (smoothY.coerceIn(0f, 1f) * dm.heightPixels).toInt()
         params.x = tipX.coerceIn(0, dm.widthPixels - cw)
         params.y = tipY.coerceIn(0, dm.heightPixels - ch)
         dot.pinching = pinching
