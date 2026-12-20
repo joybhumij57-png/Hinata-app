@@ -262,8 +262,7 @@ class MainActivity : Activity() {
     private lateinit var rowAcc: SetupRow
     private lateinit var rowOverlay: SetupRow
     private lateinit var rowKey: SetupRow
-    private lateinit var gestureBox: FrameLayout
-    private var gestureEngine: GestureEngine? = null
+    private lateinit var gestureBtn: TextView
 
     private val ui = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -345,7 +344,7 @@ class MainActivity : Activity() {
             Bus.line(if (nowOn) "(Awaaz on — ab bolkar jawab degi)" else "(Awaaz off — ab chup-chaap kaam karegi, bina bole)")
         }
         top.addView(voiceBtn)
-        val gestureBtn = TextView(this).apply {
+        gestureBtn = TextView(this).apply {
             text = "🖐"
             textSize = 20f
             setPadding(dp(8), dp(4), dp(8), dp(4))
@@ -541,53 +540,32 @@ class MainActivity : Activity() {
         ).apply { setMargins(dp(18), 0, dp(18), 0) })
         root.addView(setupSheet)
 
-        // haath-ishaare wala chhota camera box, side me (Iron Man lab jaisa)
-        gestureBox = FrameLayout(this).apply {
-            background = round(0xCC0A0E1F.toInt(), 16, 0x55FF9B40)
-            clipToOutline = false
-            visibility = View.GONE
-        }
-        val previewView = androidx.camera.view.PreviewView(this).apply {
-            scaleType = androidx.camera.view.PreviewView.ScaleType.FILL_CENTER
-        }
-        val handOverlay = HandOverlayView(this)
-        gestureBox.addView(previewView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        gestureBox.addView(handOverlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        gestureBox.tag = Pair(previewView, handOverlay)
-        root.addView(gestureBox, FrameLayout.LayoutParams(dp(130), dp(170), Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(70); rightMargin = dp(14)
-        })
-
         setContentView(root)
     }
 
+    /** Ab haath-ishaara VoiceService (jo background me bhi chalti hai) ke zariye chalta hai,
+     *  taaki "home jao" jaisa ishaara khud is app ko band na kar de — camera bahar bhi chalti rahe. */
     private fun toggleGesture() {
-        if (gestureBox.visibility == View.VISIBLE) {
-            gestureEngine?.stop()
-            gestureEngine = null
-            gestureBox.visibility = View.GONE
-            Bus.line("(Haath-ishaara mode band)")
+        val svc = VoiceService.instance
+        if (svc == null) {
+            Bus.line("(Pehle neeche wala mic button dabao Hinata ko ON karne ke liye, fir haath-ishaara kaam karega)")
             return
         }
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 2)
             return
         }
-        val tagPair = gestureBox.tag as Pair<*, *>
-        val previewView = tagPair.first as androidx.camera.view.PreviewView
-        val handOverlay = tagPair.second as HandOverlayView
-        gestureBox.visibility = View.VISIBLE
-        Bus.line("(Haath-ishaara mode chalu — haath dikhao: khula haath=torch on, I-love-you=torch off, mutthi=home, ungli upar=back, victory=screenshot, thumbs up/down=volume)")
-        gestureEngine = GestureEngine(this, previewView, handOverlay) { gestureName ->
-            val cmd = gestureToCommand(gestureName) ?: return@GestureEngine
-            ui.post { Bus.line("(ishaara: $gestureName)") }
-            val ctx = applicationContext
-            Thread {
-                val reply = try { Brain.respond(ctx, cmd) { } } catch (e: Exception) { null }
-                if (reply != null) Bus.line("Hinata: $reply")
-            }.start()
+        if (!Settings.canDrawOverlays(this)) {
+            Bus.line("(Pehle ⚙ Setup me 'Display over other apps' ki ijaazat do)")
+            return
         }
-        gestureEngine?.start()
+        val nowOn = svc.toggleGestureOverlay()
+        gestureBtn.text = if (nowOn) "🖐️" else "🖐"
+        if (nowOn) {
+            Bus.line("(Haath-ishaara mode chalu — ab app ke bahar bhi kaam karega: khula haath=torch on, I-love-you=torch off, mutthi=home, ungli upar=back, victory=screenshot, thumbs up/down=volume)")
+        } else {
+            Bus.line("(Haath-ishaara mode band)")
+        }
     }
 
     private fun setupRow(label: String, onClick: () -> Unit): SetupRow {
@@ -734,6 +712,7 @@ class MainActivity : Activity() {
         }
         stateText.text = if (running) st else "Tayyar"
         subText.text = if (running) "Boliye, main sun rahi hoon" else "Neeche ka button dabakar mujhe jagaiye"
+        gestureBtn.text = if (VoiceService.instance?.gestureOn == true) "🖐️" else "🖐"
     }
 
     override fun onResume() {
@@ -750,9 +729,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         ui.removeCallbacks(ticker)
         Bus.onLine = null
-        gestureEngine?.stop()
-        gestureEngine = null
-        if (::gestureBox.isInitialized) gestureBox.visibility = View.GONE
+        // gesture overlay VoiceService ke andar chalta hai, isliye app chhodne par band nahi hota
         super.onPause()
     }
 

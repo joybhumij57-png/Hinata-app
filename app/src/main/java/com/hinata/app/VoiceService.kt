@@ -34,6 +34,10 @@ import java.util.Locale
 /** Hinata ki sunne-bolne wali service: bolti hai, phir sunti hai (apni awaaz nahi sunti). */
 class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener {
 
+    companion object {
+        @Volatile var instance: VoiceService? = null
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -104,6 +108,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel("hinata", "Hinata", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(
@@ -192,6 +197,94 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         } catch (e: Exception) {
         }
         bubble = null
+    }
+
+    // ---- haath-ishaara overlay (camera + MediaPipe), app ke bahar bhi chalta hai ----
+    var gestureOn = false
+        private set
+    private var gestureWindow: android.widget.FrameLayout? = null
+    private var gestureEngine: GestureEngine? = null
+
+    fun toggleGestureOverlay(): Boolean {
+        return if (gestureOn) { stopGestureOverlay(); false } else { startGestureOverlay(); gestureOn }
+    }
+
+    private fun startGestureOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            Bus.line("(Haath-ishaara ke liye 'Display over other apps' ki ijaazat chahiye)")
+            return
+        }
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        windowManager = wm
+        val w = (130 * resources.displayMetrics.density).toInt()
+        val h = (170 * resources.displayMetrics.density).toInt()
+        val params = WindowManager.LayoutParams(
+            w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        )
+        params.gravity = Gravity.TOP or Gravity.END
+        params.x = (14 * resources.displayMetrics.density).toInt()
+        params.y = (120 * resources.displayMetrics.density).toInt()
+
+        val box = android.widget.FrameLayout(this)
+        val previewView = androidx.camera.view.PreviewView(this).apply {
+            scaleType = androidx.camera.view.PreviewView.ScaleType.FILL_CENTER
+        }
+        val handOverlay = HandOverlayView(this)
+        box.addView(previewView, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        box.addView(handOverlay, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+        box.setOnTouchListener { _, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.rawX; downY = ev.rawY
+                    startX = params.x; startY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    // END gravity hai isliye x ulta chalta hai
+                    params.x = startX - (ev.rawX - downX).toInt()
+                    params.y = startY + (ev.rawY - downY).toInt()
+                    try { wm.updateViewLayout(box, params) } catch (_: Exception) {}
+                    true
+                }
+                else -> false
+            }
+        }
+
+        try {
+            wm.addView(box, params)
+            gestureWindow = box
+        } catch (e: Exception) {
+            Bus.line("(Haath-ishaara box nahi dikh paya: ${e.message})")
+            return
+        }
+
+        gestureEngine = GestureEngine(this, previewView, handOverlay) { gestureName ->
+            val cmd = gestureToCommand(gestureName) ?: return@GestureEngine
+            Bus.line("(ishaara: $gestureName)")
+            val ctx = applicationContext
+            Thread {
+                val reply = try { Brain.respond(ctx, cmd) { } } catch (e: Exception) { null }
+                if (reply != null) Bus.line("Hinata: $reply")
+            }.start()
+        }
+        gestureEngine?.start()
+        gestureOn = true
+    }
+
+    private fun stopGestureOverlay() {
+        try { gestureEngine?.stop() } catch (_: Exception) {}
+        gestureEngine = null
+        try { gestureWindow?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+        gestureWindow = null
+        gestureOn = false
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -385,6 +478,8 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         player?.release()
         player = null
         removeBubble()
+        stopGestureOverlay()
+        instance = null
         Bus.line("(Hinata band)")
         super.onDestroy()
     }
