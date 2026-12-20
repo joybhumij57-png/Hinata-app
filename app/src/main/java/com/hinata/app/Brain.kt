@@ -42,7 +42,9 @@ object Brain {
         "कैमरा" to "camera", "सेटिंग" to "settings", "सेटिंग्स" to "settings", "कैलकुलेटर" to "calculator",
         "गैलरी" to "gallery", "फोटो" to "photos", "स्पॉटिफाई" to "spotify", "नेटफ्लिक्स" to "netflix",
         "व्हाट्स" to "whats", "वॉट्सएप" to "whatsapp", "वाट्सएप" to "whatsapp", "चालू" to "chalu", "स्टार्ट" to "start",
-        "चलाओ" to "chalao", "चला" to "chala", "चलाना" to "chala", "खोलना" to "khol", "खोलिए" to "kholo"
+        "चलाओ" to "chalao", "चला" to "chala", "चलाना" to "chala", "खोलना" to "khol", "खोलिए" to "kholo",
+        "माउस" to "mouse", "क्लिक" to "click", "टैप" to "tap", "स्वाइप" to "swipe", "इशारा" to "ishaara",
+        "हाथ" to "hath", "कर्सर" to "cursor"
     )
 
     private val ALIAS = mapOf(
