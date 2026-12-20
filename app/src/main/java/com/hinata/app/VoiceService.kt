@@ -266,25 +266,118 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             return
         }
 
-        gestureEngine = GestureEngine(this, previewView, handOverlay) { gestureName ->
-            val cmd = gestureToCommand(gestureName) ?: return@GestureEngine
-            Bus.line("(ishaara: $gestureName)")
-            val ctx = applicationContext
-            Thread {
-                val reply = try { Brain.respond(ctx, cmd) { } } catch (e: Exception) { null }
-                if (reply != null) Bus.line("Hinata: $reply")
-            }.start()
-        }
+        gestureEngine = GestureEngine(
+            context = this,
+            previewView = previewView,
+            overlay = handOverlay,
+            onGesture = { gestureName ->
+                val cmd = gestureToCommand(gestureName) ?: return@GestureEngine
+                Bus.line("(ishaara: $gestureName)")
+                val ctx = applicationContext
+                Thread {
+                    val reply = try { Brain.respond(ctx, cmd) { } } catch (e: Exception) { null }
+                    if (reply != null) Bus.line("Hinata: $reply")
+                }.start()
+            },
+            onSwipe = { dir ->
+                Thread {
+                    try {
+                        val acc = HinataAccessibility.instance
+                        when (dir) {
+                            "up" -> acc?.scroll(true)
+                            "down" -> acc?.scroll(false)
+                            "left" -> acc?.swipeHorizontal(false)
+                            "right" -> acc?.swipeHorizontal(true)
+                        }
+                    } catch (_: Exception) {}
+                }.start()
+            },
+            onCursor = { xNorm, yNorm, pinching ->
+                if (mouseMode) handler.post { updateCursor(xNorm, yNorm, pinching) }
+            }
+        )
         gestureEngine?.start()
         gestureOn = true
     }
 
     private fun stopGestureOverlay() {
+        stopMouseMode()
         try { gestureEngine?.stop() } catch (_: Exception) {}
         gestureEngine = null
         try { gestureWindow?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
         gestureWindow = null
         gestureOn = false
+    }
+
+    // ---- "air mouse" — haath se pura screen par cursor chalana, pinch se click ----
+    var mouseMode = false
+        private set
+    private var cursorView: CursorDotView? = null
+    private var cursorParams: WindowManager.LayoutParams? = null
+    private var wasPinching = false
+    private var lastClickAt = 0L
+
+    /** Brain se bulaya jaata hai jab user "mouse chalu/band karo" bole. */
+    fun setMouseMode(on: Boolean): Boolean {
+        if (on) startMouseMode() else stopMouseMode()
+        return mouseMode
+    }
+
+    private fun startMouseMode() {
+        if (mouseMode) return
+        if (!gestureOn) { Bus.line("(Pehle haath-ishaara 🖐 mode chalu karo)"); return }
+        if (!Settings.canDrawOverlays(this)) { Bus.line("(Mouse ke liye 'Display over other apps' ijaazat chahiye)"); return }
+        val wm = (windowManager ?: getSystemService(WINDOW_SERVICE) as WindowManager).also { windowManager = it }
+        val size = (26 * resources.displayMetrics.density).toInt()
+        val params = WindowManager.LayoutParams(
+            size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        )
+        params.gravity = Gravity.TOP or Gravity.START
+        val dot = CursorDotView(this)
+        try {
+            wm.addView(dot, params)
+            cursorView = dot
+            cursorParams = params
+            mouseMode = true
+        } catch (e: Exception) {
+            Bus.line("(Mouse cursor nahi dikh paaya: ${e.message})")
+        }
+    }
+
+    private fun stopMouseMode() {
+        try { cursorView?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+        cursorView = null
+        cursorParams = null
+        mouseMode = false
+        wasPinching = false
+    }
+
+    /** Har camera frame par bulaya jaata hai (main thread par) — cursor ko move karo, pinch par tap karo. */
+    private fun updateCursor(xNorm: Float, yNorm: Float, pinching: Boolean) {
+        val dot = cursorView ?: return
+        val params = cursorParams ?: return
+        val dm = resources.displayMetrics
+        val half = (13 * dm.density).toInt()
+        val screenX = (xNorm.coerceIn(0f, 1f) * dm.widthPixels).toInt() - half
+        val screenY = (yNorm.coerceIn(0f, 1f) * dm.heightPixels).toInt() - half
+        params.x = screenX.coerceIn(0, dm.widthPixels - half * 2)
+        params.y = screenY.coerceIn(0, dm.heightPixels - half * 2)
+        dot.pinching = pinching
+        try { windowManager?.updateViewLayout(dot, params) } catch (_: Exception) {}
+        dot.invalidate()
+
+        val now = android.os.SystemClock.uptimeMillis()
+        if (pinching && !wasPinching && now - lastClickAt > 700) {
+            lastClickAt = now
+            val tapX = (params.x + half).toFloat()
+            val tapY = (params.y + half).toFloat()
+            Thread {
+                try { HinataAccessibility.instance?.tapAt(tapX, tapY) } catch (_: Exception) {}
+            }.start()
+        }
+        wasPinching = pinching
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -482,5 +575,24 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         instance = null
         Bus.line("(Hinata band)")
         super.onDestroy()
+    }
+}
+
+/** Chhota sa gol cursor jo haath ke saath screen par ghoomta hai — pinch karne par rang badal jaata hai. */
+private class CursorDotView(ctx: android.content.Context) : android.view.View(ctx) {
+    @Volatile var pinching = false
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val ringPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = ctx.resources.displayMetrics.density * 2f
+    }
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f; val cy = height / 2f
+        val r = (width.coerceAtMost(height) / 2f) - ringPaint.strokeWidth
+        paint.color = if (pinching) 0xFF34D058.toInt() else 0xFFFF9B40.toInt()
+        ringPaint.color = 0xAAFFFFFF.toInt()
+        canvas.drawCircle(cx, cy, r, paint)
+        canvas.drawCircle(cx, cy, r, ringPaint)
     }
 }

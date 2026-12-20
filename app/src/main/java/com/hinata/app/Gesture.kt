@@ -69,7 +69,9 @@ class GestureEngine(
     private val context: Context,
     private val previewView: PreviewView,
     private val overlay: HandOverlayView,
-    private val onGesture: (String) -> Unit
+    private val onGesture: (String) -> Unit,
+    private val onSwipe: (String) -> Unit = {},
+    private val onCursor: (xNorm: Float, yNorm: Float, pinching: Boolean) -> Unit = { _, _, _ -> }
 ) {
     private val owner = SimpleLifecycleOwner()
     private var recognizer: GestureRecognizer? = null
@@ -77,6 +79,9 @@ class GestureEngine(
     private var executor: ExecutorService? = null
     private var lastGesture = ""
     private var lastFireAt = 0L
+    private var lastSwipeAt = 0L
+    private data class Pt(val t: Long, val x: Float, val y: Float)
+    private val wristHistory = ArrayDeque<Pt>()
 
     fun start() {
         owner.start(); owner.resume()
@@ -131,27 +136,62 @@ class GestureEngine(
 
     private fun onResult(result: GestureRecognizerResult, input: com.google.mediapipe.framework.image.MPImage) {
         val landmarksList = result.landmarks()
-        if (landmarksList.isNotEmpty()) {
-            val pts = landmarksList[0].map { (1f - it.x()) to it.y() } // selfie mirror ke liye x ulta
-            overlay.points = pts
-        } else {
+        val now = SystemClock.uptimeMillis()
+        if (landmarksList.isEmpty()) {
             overlay.points = emptyList()
+            overlay.postInvalidate()
+            wristHistory.clear()
+            return
         }
+        val raw = landmarksList[0]
+        val pts = raw.map { (1f - it.x()) to it.y() } // selfie mirror ke liye x ulta
+        overlay.points = pts
         overlay.postInvalidate()
 
-        val gestures = result.gestures()
-        if (gestures.isEmpty() || gestures[0].isEmpty()) return
-        val top = gestures[0][0]
-        val name = top.categoryName()
-        val score = top.score()
-        if (name.isNullOrEmpty() || name == "None" || score < 0.65f) return
+        // cursor: ungli ke agle sirey (index fingertip) ki jagah, aur "pinch" (chutki) se click
+        val indexTip = pts[8]
+        val thumbTip = pts[4]
+        val wrist = pts[0]
+        val midMcp = pts[9]
+        val handScale = kotlin.math.hypot((wrist.first - midMcp.first).toDouble(), (wrist.second - midMcp.second).toDouble()).toFloat()
+        val pinchDist = kotlin.math.hypot((indexTip.first - thumbTip.first).toDouble(), (indexTip.second - thumbTip.second).toDouble()).toFloat()
+        val pinching = handScale > 0.001f && pinchDist < handScale * 0.45f
+        onCursor(indexTip.first, indexTip.second, pinching)
 
-        val now = SystemClock.uptimeMillis()
-        val sameAsLast = name == lastGesture
-        if (sameAsLast && now - lastFireAt < 1500) return
-        lastGesture = name
-        lastFireAt = now
-        onGesture(name)
+        val gestures = result.gestures()
+        val top = if (gestures.isNotEmpty() && gestures[0].isNotEmpty()) gestures[0][0] else null
+        val name = top?.categoryName()
+        val score = top?.score() ?: 0f
+
+        if (!name.isNullOrEmpty() && name != "None" && score >= 0.65f) {
+            wristHistory.clear()
+            val sameAsLast = name == lastGesture
+            if (sameAsLast && now - lastFireAt < 1500) return
+            lastGesture = name
+            lastFireAt = now
+            onGesture(name)
+            return
+        }
+        lastGesture = ""
+
+        // koi fix ishaara nahi (haath khula/neutral hai) — tez motion ho to swipe maano
+        wristHistory.addLast(Pt(now, wrist.first, wrist.second))
+        while (wristHistory.isNotEmpty() && now - wristHistory.first().t > 450) wristHistory.removeFirst()
+        if (wristHistory.size < 3 || now - lastSwipeAt < 800) return
+        val first = wristHistory.first()
+        val dx = wrist.first - first.x
+        val dy = wrist.second - first.y
+        val adx = kotlin.math.abs(dx); val ady = kotlin.math.abs(dy)
+        val threshold = 0.26f
+        if (adx < threshold && ady < threshold) return
+        val dir = if (adx > ady) {
+            if (dx > 0) "right" else "left"
+        } else {
+            if (dy > 0) "down" else "up"
+        }
+        lastSwipeAt = now
+        wristHistory.clear()
+        onSwipe(dir)
     }
 
     fun stop() {

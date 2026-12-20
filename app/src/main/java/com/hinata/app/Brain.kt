@@ -88,6 +88,19 @@ object Brain {
             }
         }
 
+        if (has(t, "mouse")) {
+            val on = !has(t, "band", "off", "bandh")
+            val svc = VoiceService.instance ?: return "Pehle Hinata ko on karo (neeche wala mic button)."
+            return if (on) {
+                val ok = svc.setMouseMode(true)
+                if (ok) "Mouse mode chalu — ab apni ungli hawa mein ghumao, screen par cursor chalega. Anguthe-ungli ko milao (pinch) to tap ho jaayega."
+                else "Mouse mode chalu nahi ho paaya — pehle haath-ishaara 🖐 mode chalu karo."
+            } else {
+                svc.setMouseMode(false)
+                "Mouse mode band kar diya."
+            }
+        }
+
         if (has(t, "torch", "flashlight")) return setTorch(ctx, !has(t, "off", "band"))
 
         if (has(t, "screenshot")) return withAcc(acc) { if (it.screenshot()) "Screenshot le liya." else "Screenshot nahi le paayi." }

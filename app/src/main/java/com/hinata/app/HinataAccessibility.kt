@@ -58,6 +58,20 @@ class HinataAccessibility : AccessibilityService() {
         dispatchGesture(g, null, null)
     }
 
+    /** rightward = true: left se right swipe (jaise agli photo/tab). */
+    fun swipeHorizontal(rightward: Boolean) {
+        val dm = resources.displayMetrics
+        val y = dm.heightPixels / 2f
+        val hi = dm.widthPixels * 0.82f
+        val lo = dm.widthPixels * 0.18f
+        val path = Path()
+        if (rightward) { path.moveTo(lo, y); path.lineTo(hi, y) } else { path.moveTo(hi, y); path.lineTo(lo, y) }
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 260))
+            .build()
+        dispatchGesture(g, null, null)
+    }
+
     /** Screen par jis jagah ye likha ho, use dabata hai. */
     fun tapText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
