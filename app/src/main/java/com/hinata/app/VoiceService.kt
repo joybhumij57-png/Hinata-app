@@ -470,6 +470,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
 
     private fun say(text: String) {
         Bus.line("Hinata: $text")
+        Bus.lastReply = text
         val ctx = applicationContext
         if (!voiceOn(ctx)) {
             // Awaaz band hai boss ne — chup-chaap kaam turant karte jao, bina bole
@@ -505,6 +506,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     private fun speakDevice(text: String) {
         val latin = text.count { it.code < 128 } > text.length * 0.7
         tts?.language = if (latin) Locale("en", "IN") else Locale("hi", "IN")
+        tts?.setSpeechRate(Bus.speakRate)
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u" + System.currentTimeMillis())
     }
 
@@ -517,11 +519,44 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
                 setOnCompletionListener { afterSpeech() }
                 setOnErrorListener { _, _, _ -> afterSpeech(); true }
                 prepare()
+                if (Build.VERSION.SDK_INT >= 23 && Bus.speakRate != 1f) {
+                    try { playbackParams = playbackParams.setSpeed(Bus.speakRate) } catch (_: Exception) {}
+                }
                 start()
             }
         } catch (e: Exception) {
             speakDevice(text)
         }
+    }
+
+    // ---- call-control pill buttons (status bar + call-controls UI) ke liye ----
+
+    /** Replay: Hinata ne jo aakhri baar bola tha, wahi dobara bolo. */
+    fun replayLast() {
+        val text = Bus.lastReply
+        if (text.isBlank()) { Bus.line("(Abhi tak koi jawab nahi bola)"); return }
+        handler.post {
+            try { recognizer?.cancel() } catch (_: Exception) {}
+            try { player?.release() } catch (_: Exception) {}
+            player = null
+            exitAfterSpeech = false
+            say(text)
+        }
+    }
+
+    /** Speed: 1x -> 1.5x -> 2x -> wapas 1x. Naya multiplier wapas deta hai (button label ke liye). */
+    fun cycleSpeed(): Float {
+        Bus.speakRate = when (Bus.speakRate) {
+            1f -> 1.5f
+            1.5f -> 2f
+            else -> 1f
+        }
+        return Bus.speakRate
+    }
+
+    /** End call: jaisa notification ka "Band" button karta hai, wahi service ko band karo. */
+    fun stopNow() {
+        handler.post { stopSelf() }
     }
 
     private fun listen() {

@@ -14,6 +14,7 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -105,6 +106,25 @@ class OrbView(context: Context) : View(context) {
         )
         canvas.drawCircle(cx, cy, base * 2.0f, paint)
         paint.shader = null
+
+        // ghoomta hua bhanwar (vortex petals) — naram, ghoomti hui dhaari jaisi roshni
+        val petalR = base * 1.5f
+        for (i in 0..2) {
+            canvas.save()
+            canvas.translate(cx, cy)
+            val dir = if (i % 2 == 0) 1 else -1
+            canvas.rotate(phase * 360f * (0.5f + i * 0.4f) * dir + i * 60f)
+            val sweepColors = intArrayOf(
+                0x00000000,
+                alpha(cur, 85 - i * 18),
+                0x00000000
+            )
+            val sweepPos = floatArrayOf(0f, 0.10f + i * 0.025f, 0.26f + i * 0.04f)
+            paint.shader = SweepGradient(0f, 0f, sweepColors, sweepPos)
+            canvas.drawCircle(0f, 0f, petalR, paint)
+            paint.shader = null
+            canvas.restore()
+        }
 
         // faile hue chhalle (sunte ya bolte waqt)
         if (state == 1 || state == 3) {
@@ -248,6 +268,16 @@ class MainActivity : Activity() {
     private class SetupRow(val root: LinearLayout, val badge: TextView)
 
     private lateinit var orb: OrbView
+    private lateinit var humanoid: ParticleHumanoidView
+    private lateinit var orbBox: FrameLayout
+    private var usingHumanoid = false
+    private lateinit var greetText: TextView
+    private lateinit var voiceBtn: TextView
+    private lateinit var pillsRow: LinearLayout
+    private lateinit var replayPill: TextView
+    private lateinit var speedPill: TextView
+    private lateinit var soundPill: TextView
+    private lateinit var endPill: TextView
     private lateinit var mic: MicButton
     private lateinit var stateText: TextView
     private lateinit var subText: TextView
@@ -331,18 +361,12 @@ class MainActivity : Activity() {
         })
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         val voiceSp = getSharedPreferences("hinata", Context.MODE_PRIVATE)
-        val voiceBtn = TextView(this).apply {
+        voiceBtn = TextView(this).apply {
             text = if (voiceSp.getBoolean("voiceOn", true)) "🔊" else "🔇"
             textSize = 20f
             setPadding(dp(8), dp(4), dp(8), dp(4))
         }
-        voiceBtn.setOnClickListener {
-            val sp = getSharedPreferences("hinata", Context.MODE_PRIVATE)
-            val nowOn = !sp.getBoolean("voiceOn", true)
-            sp.edit().putBoolean("voiceOn", nowOn).apply()
-            voiceBtn.text = if (nowOn) "🔊" else "🔇"
-            Bus.line(if (nowOn) "(Awaaz on — ab bolkar jawab degi)" else "(Awaaz off — ab chup-chaap kaam karegi, bina bole)")
-        }
+        voiceBtn.setOnClickListener { toggleVoice() }
         top.addView(voiceBtn)
         gestureBtn = TextView(this).apply {
             text = "🖐"
@@ -360,10 +384,27 @@ class MainActivity : Activity() {
         })
         main.addView(top)
 
-        // Jarvis jaisa chamakta energy-orb (chehre ki photo ki jagah)
-        val orbBox = FrameLayout(this)
+        // status-patti: waqt + "Good afternoon" jaisa greeting (NORA-video se inspire)
+        greetText = TextView(this).apply {
+            textSize = 11f
+            setTextColor(0xFF9FB0E0.toInt())
+            gravity = Gravity.CENTER
+            letterSpacing = 0.02f
+            setPadding(0, dp(2), 0, 0)
+        }
+        main.addView(greetText)
+
+        // Jarvis jaisa chamakta energy-orb (chehre ki photo ki jagah) — ya particle-insaan avatar,
+        // dabakar der tak dabaye rakho (long-press) to dono ke beech badla ja sakta hai.
+        orbBox = FrameLayout(this)
         orb = OrbView(this)
-        orbBox.addView(orb, FrameLayout.LayoutParams(dp(250), dp(250), Gravity.CENTER))
+        humanoid = ParticleHumanoidView(this)
+        usingHumanoid = getSharedPreferences("hinata", Context.MODE_PRIVATE).getString("avatarStyle", "orb") == "particle"
+        orbBox.addView(
+            if (usingHumanoid) humanoid else orb,
+            FrameLayout.LayoutParams(dp(250), dp(250), Gravity.CENTER)
+        )
+        orbBox.setOnLongClickListener { switchAvatar(); true }
         main.addView(orbBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(250)))
 
         stateText = TextView(this).apply {
@@ -380,6 +421,41 @@ class MainActivity : Activity() {
             setPadding(0, dp(2), 0, dp(6))
         }
         main.addView(subText)
+
+        // call-control pill buttons (Replay / Speed / Sound / End) — sirf tab dikhti hain jab Hinata chalu ho
+        pillsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        fun makePill(label: String, tint: Int): TextView = TextView(this).apply {
+            text = label
+            textSize = 11f
+            setTextColor(0xFFFFFFFF.toInt())
+            background = round(tint, 20, 0x33FFFFFF)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(4); marginEnd = dp(4) }
+        }
+        replayPill = makePill("🔁 Replay", 0x26FFFFFF)
+        speedPill = makePill("⏩ ${fmtSpeed(Bus.speakRate)}", 0x26FFFFFF)
+        soundPill = makePill(if (voiceSp.getBoolean("voiceOn", true)) "🔊 On" else "🔇 Off", 0x26FFFFFF)
+        endPill = makePill("⏹ End", 0x40FF5C7A.toInt())
+        replayPill.setOnClickListener { VoiceService.instance?.replayLast() }
+        speedPill.setOnClickListener {
+            val s = VoiceService.instance?.cycleSpeed() ?: Bus.speakRate
+            speedPill.text = "⏩ ${fmtSpeed(s)}"
+        }
+        soundPill.setOnClickListener { toggleVoice() }
+        endPill.setOnClickListener { toggle() }
+        pillsRow.addView(replayPill)
+        pillsRow.addView(speedPill)
+        pillsRow.addView(soundPill)
+        pillsRow.addView(endPill)
+        main.addView(pillsRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(2); bottomMargin = dp(4) })
 
         // baat-cheet
         chatBox = LinearLayout(this).apply {
@@ -568,6 +644,30 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun fmtSpeed(v: Float): String = if (v == v.toInt().toFloat()) "${v.toInt()}x" else "${v}x"
+
+    private fun toggleVoice() {
+        val sp = getSharedPreferences("hinata", Context.MODE_PRIVATE)
+        val nowOn = !sp.getBoolean("voiceOn", true)
+        sp.edit().putBoolean("voiceOn", nowOn).apply()
+        voiceBtn.text = if (nowOn) "🔊" else "🔇"
+        soundPill.text = if (nowOn) "🔊 On" else "🔇 Off"
+        Bus.line(if (nowOn) "(Awaaz on — ab bolkar jawab degi)" else "(Awaaz off — ab chup-chaap kaam karegi, bina bole)")
+    }
+
+    /** Orb ko der tak dabane par energy-orb aur particle-insaan avatar ke beech switch karo. */
+    private fun switchAvatar() {
+        usingHumanoid = !usingHumanoid
+        orbBox.removeAllViews()
+        orbBox.addView(
+            if (usingHumanoid) humanoid else orb,
+            FrameLayout.LayoutParams(dp(250), dp(250), Gravity.CENTER)
+        )
+        getSharedPreferences("hinata", Context.MODE_PRIVATE).edit()
+            .putString("avatarStyle", if (usingHumanoid) "particle" else "orb").apply()
+        Bus.line(if (usingHumanoid) "(Avatar: particle insaan)" else "(Avatar: energy-orb)")
+    }
+
     private fun setupRow(label: String, onClick: () -> Unit): SetupRow {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -703,16 +803,32 @@ class MainActivity : Activity() {
         val running = Bus.running
         mic.running = running
         val st = Bus.state
-        orb.state = when {
+        val avatarState = when {
             !running -> 0
             st.contains("Sun") -> 1
             st.contains("Soch") || st.contains("Kaam") -> 2
             st.contains("Bol") -> 3
             else -> 0
         }
+        orb.state = avatarState
+        humanoid.state = avatarState
         stateText.text = if (running) st else "Tayyar"
         subText.text = if (running) "Boliye, main sun rahi hoon" else "Neeche ka button dabakar mujhe jagaiye"
         gestureBtn.text = if (VoiceService.instance?.gestureOn == true) "🖐️" else "🖐"
+        pillsRow.visibility = if (running) View.VISIBLE else View.GONE
+
+        val cal = java.util.Calendar.getInstance()
+        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val greet = when {
+            hour < 5 -> "Good night"
+            hour < 12 -> "Good morning"
+            hour < 17 -> "Good afternoon"
+            hour < 21 -> "Good evening"
+            else -> "Good night"
+        }
+        val time = String.format(java.util.Locale.ENGLISH, "%02d:%02d", hour, cal.get(java.util.Calendar.MINUTE))
+        val date = java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.ENGLISH).format(cal.time)
+        greetText.text = "$time · $date  ·  $greet, Boss"
     }
 
     override fun onResume() {
