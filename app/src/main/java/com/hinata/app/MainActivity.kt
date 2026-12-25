@@ -293,6 +293,7 @@ class MainActivity : Activity() {
     private lateinit var rowOverlay: SetupRow
     private lateinit var rowKey: SetupRow
     private lateinit var gestureBtn: TextView
+    private lateinit var wakeToggleBtn: TextView
 
     private val ui = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -609,6 +610,14 @@ class MainActivity : Activity() {
                 .apply()
             Bus.line("(Keys save ho gayi)")
         })
+        wakeToggleBtn = pillButton(wakeWordLabel(), 0xFF2B3466.toInt()) {
+            val sp = getSharedPreferences("hinata", Context.MODE_PRIVATE)
+            val now = !sp.getBoolean("wakeWordOn", true)
+            sp.edit().putBoolean("wakeWordOn", now).apply()
+            wakeToggleBtn.text = wakeWordLabel()
+            Bus.line(if (now) "('Hey Hinata' ab phone restart hote hi khud chalu ho jayegi)" else "('Hey Hinata' auto-start band kar diya)")
+        }
+        card.addView(wakeToggleBtn)
         card.addView(pillButton("Band karo", 0x33FFFFFF) { setupSheet.visibility = View.GONE })
 
         setupSheet.addView(card, FrameLayout.LayoutParams(
@@ -645,6 +654,11 @@ class MainActivity : Activity() {
     }
 
     private fun fmtSpeed(v: Float): String = if (v == v.toInt().toFloat()) "${v.toInt()}x" else "${v}x"
+
+    private fun wakeWordLabel(): String {
+        val on = getSharedPreferences("hinata", Context.MODE_PRIVATE).getBoolean("wakeWordOn", true)
+        return if (on) "🎙️ 'Hey Hinata' auto-start: ON" else "🎙️ 'Hey Hinata' auto-start: OFF"
+    }
 
     private fun toggleVoice() {
         val sp = getSharedPreferences("hinata", Context.MODE_PRIVATE)
@@ -813,7 +827,12 @@ class MainActivity : Activity() {
         orb.state = avatarState
         humanoid.state = avatarState
         stateText.text = if (running) st else "Tayyar"
-        subText.text = if (running) "Boliye, main sun rahi hoon" else "Neeche ka button dabakar mujhe jagaiye"
+        val svcAwake = VoiceService.instance?.awake ?: true
+        subText.text = when {
+            running && !svcAwake -> "Chup-chaap hoon — 'Hinata' boliye jagane ke liye"
+            running -> "Boliye, main sun rahi hoon"
+            else -> "Neeche ka button dabakar mujhe jagaiye"
+        }
         gestureBtn.text = if (VoiceService.instance?.gestureOn == true) "🖐️" else "🖐"
         pillsRow.visibility = if (running) View.VISIBLE else View.GONE
 

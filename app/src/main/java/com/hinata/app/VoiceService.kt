@@ -45,6 +45,11 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
     private var running = false
     private var speaking = false
     private var exitAfterSpeech = false
+    /** false = "Hey Hinata" sunne ka chup-chaap standby mode (bina greeting/response). */
+    var awake = true
+        private set
+    /** true matlab 'bye/exit' kehne par poori tarah band hone ke bajaye wapas standby me chali jaayegi. */
+    private var wakeCapable = false
     private var hasFocus = false
     private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
     private var focusRequest: AudioFocusRequest? = null
@@ -429,6 +434,10 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             stopSelf()
             return START_NOT_STICKY
         }
+        wakeCapable = getSharedPreferences("hinata", MODE_PRIVATE).getBoolean("wakeWordOn", true)
+        if (intent?.action == "WAKE_MODE") {
+            awake = false
+        }
         running = true
         Bus.running = true
         Bus.state = "Chalu ho rahi hoon…"
@@ -449,14 +458,29 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             @Deprecated("old API")
             override fun onError(id: String?) = afterSpeech()
         })
-        say("Namaste boss! Main Hinata hoon. Bataiye, kya karun?")
+        if (awake) {
+            say("Namaste boss! Main Hinata hoon. Bataiye, kya karun?")
+        } else {
+            Bus.state = "'Hey Hinata' ka intezaar…"
+            Bus.line("(Chup-chaap khadi hoon — 'Hinata' boliye jagane ke liye)")
+            listen()
+        }
     }
 
     private fun afterSpeech() {
         handler.post {
             speaking = false
             if (exitAfterSpeech) {
-                stopSelf()
+                exitAfterSpeech = false
+                if (wakeCapable) {
+                    // poori tarah band hone ke bajaye chup-chaap "Hey Hinata" sunne wapas chali jao
+                    awake = false
+                    Bus.state = "'Hey Hinata' ka intezaar…"
+                    Bus.line("(Khadi hoon — 'Hinata' boliye jagane ke liye)")
+                    handler.postDelayed({ listen() }, 400)
+                } else {
+                    stopSelf()
+                }
             } else if (running) {
                 handler.postDelayed({ listen() }, 500)     // bolna khatam, thoda ruk ke mic kholo
             }
@@ -577,8 +601,12 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         try {
             requestDuckFocus()
             recognizer?.startListening(i)
-            Bus.state = "Sun rahi hoon…"
-            Bus.line("(sun rahi hu...)")
+            if (awake) {
+                Bus.state = "Sun rahi hoon…"
+                Bus.line("(sun rahi hu...)")
+            } else {
+                Bus.state = "'Hey Hinata' ka intezaar…"
+            }
         } catch (e: Exception) {
             releaseFocus()
             restartRecognizer()
@@ -595,6 +623,18 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
         if (text.isEmpty()) {
             handler.postDelayed({ listen() }, 300)
+            return
+        }
+        if (!awake) {
+            // standby me hain — sirf "Hinata" wake-word ke liye sun rahe hain, baaki sab ignore
+            val heard = Brain.normalize(text)
+            val woke = Regex("(^|\\s)hinata(\\s|$)").containsMatchIn(heard)
+            if (woke) {
+                awake = true
+                say("Haan boss, bataiye!")
+            } else {
+                handler.postDelayed({ listen() }, 200)
+            }
             return
         }
         Bus.line("Aap: $text")
