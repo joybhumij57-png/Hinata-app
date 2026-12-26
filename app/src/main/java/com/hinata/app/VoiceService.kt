@@ -599,7 +599,9 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         try {
-            requestDuckFocus()
+            // Standby me ("Hey Hinata" ka intezaar) gaana/video ko haath mat lagao — sirf
+            // asli command sunte waqt hi background music thoda dheema karo.
+            if (awake) requestDuckFocus()
             recognizer?.startListening(i)
             if (awake) {
                 Bus.state = "Sun rahi hoon…"
