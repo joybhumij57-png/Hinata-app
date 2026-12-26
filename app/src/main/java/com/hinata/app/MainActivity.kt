@@ -292,6 +292,7 @@ class MainActivity : Activity() {
     private lateinit var rowAcc: SetupRow
     private lateinit var rowOverlay: SetupRow
     private lateinit var rowKey: SetupRow
+    private lateinit var rowDnd: SetupRow
     private lateinit var gestureBtn: TextView
     private lateinit var wakeToggleBtn: TextView
 
@@ -545,10 +546,14 @@ class MainActivity : Activity() {
         rowOverlay = setupRow("Display over other apps") {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
+        rowDnd = setupRow("Do Not Disturb control (phone control ke liye)") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
         rowKey = setupRow("Gemini key") { }
         card.addView(rowMic.root)
         card.addView(rowAcc.root)
         card.addView(rowOverlay.root)
+        card.addView(rowDnd.root)
         card.addView(rowKey.root)
 
         keyField = EditText(this).apply {
@@ -812,6 +817,7 @@ class MainActivity : Activity() {
         setBadge(rowMic, micOk())
         setBadge(rowAcc, HinataAccessibility.instance != null)
         setBadge(rowOverlay, Settings.canDrawOverlays(this))
+        setBadge(rowDnd, (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).isNotificationPolicyAccessGranted)
         setBadge(rowKey, keySaved())
 
         val running = Bus.running

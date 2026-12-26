@@ -44,7 +44,9 @@ object Brain {
         "व्हाट्स" to "whats", "वॉट्सएप" to "whatsapp", "वाट्सएप" to "whatsapp", "चालू" to "chalu", "स्टार्ट" to "start",
         "चलाओ" to "chalao", "चला" to "chala", "चलाना" to "chala", "खोलना" to "khol", "खोलिए" to "kholo",
         "माउस" to "mouse", "क्लिक" to "click", "टैप" to "tap", "स्वाइप" to "swipe", "इशारा" to "ishaara",
-        "हाथ" to "hath", "कर्सर" to "cursor"
+        "हाथ" to "hath", "कर्सर" to "cursor",
+        "वाइफाइ" to "wifi", "वाई-फाई" to "wifi", "वाईफाई" to "wifi", "ब्लूटूथ" to "bluetooth",
+        "डिस्टर्ब" to "disturb", "नॉट" to "not"
     )
 
     private val ALIAS = mapOf(
@@ -104,6 +106,33 @@ object Brain {
         }
 
         if (has(t, "torch", "flashlight")) return setTorch(ctx, !has(t, "off", "band"))
+
+        if (has(t, "wifi", "वाइफाइ")) return try {
+            val i = Intent(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            launcher(ctx).startActivity(i)
+            "WiFi settings khol diye, boss — wahan se on/off kar lo."
+        } catch (e: Exception) {
+            "WiFi settings nahi khul paayi."
+        }
+
+        if (has(t, "bluetooth")) return try {
+            val i = Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            launcher(ctx).startActivity(i)
+            "Bluetooth settings khol diye, boss."
+        } catch (e: Exception) {
+            "Bluetooth settings nahi khul paayi."
+        }
+
+        if (has(t, "dnd") || (has(t, "disturb") && has(t, "not"))) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (!nm.isNotificationPolicyAccessGranted) return "Pehle Setup screen me 'Do Not Disturb' ki ijaazat dijiye, boss."
+            val turnOn = !has(t, "band", "off", "hatao", "khatam")
+            nm.setInterruptionFilter(
+                if (turnOn) android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                else android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+            )
+            return if (turnOn) "Do Not Disturb on kar diya, boss — ab sirf zaroori notification aayenge." else "Do Not Disturb off kar diya, boss."
+        }
 
         if (has(t, "screenshot")) return withAcc(acc) { if (it.screenshot()) "Screenshot le liya." else "Screenshot nahi le paayi." }
         if (has(t, "notification", "notifications")) return withAcc(acc) { it.notifications(); "Notifications khol diye." }

@@ -5,7 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.media.AudioAttributes
@@ -131,6 +134,14 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         tts = TextToSpeech(this, this)
         addBubble()
         handler.post(bubbleTicker)
+        registerReceiver(batteryLowReceiver, IntentFilter(Intent.ACTION_BATTERY_LOW))
+    }
+
+    /** JARVIS jaisi ek chhoti proactive aadat: battery kam ho to khud bata do, boss ke pooche bina. */
+    private val batteryLowReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (running && !speaking) say("Boss, phone ki battery kam ho gayi hai, charger laga lijiye.")
+        }
     }
 
     /** Siri jaisa chhota chamakta button, jo kisi bhi app ke upar tairta rehta hai. */
@@ -685,6 +696,7 @@ class VoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener
         running = false
         Bus.running = false
         Bus.state = "Tayyar"
+        try { unregisterReceiver(batteryLowReceiver) } catch (_: Exception) {}
         releaseFocus()
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
